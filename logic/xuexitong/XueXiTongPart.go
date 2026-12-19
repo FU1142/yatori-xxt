@@ -30,7 +30,7 @@ var usersLock sync.WaitGroup //用户锁
 
 // 用于过滤学习通账号
 func FilterAccount(configData *config.JSONDataForConfig) []config.User {
-	var users []config.User //用于收集英华账号
+	var users []config.User
 	for _, user := range configData.Users {
 		if user.AccountType == "XUEXITONG" {
 			users = append(users, user)
@@ -990,9 +990,6 @@ func chapterTestAction(userCache *xuexitongApi.XueXiTUserCache, user *config.Use
 	//选择题
 	for i := range questionAction.Choice {
 		q := &questionAction.Choice[i] // 获取对应选项
-		if strings.Contains(q.Text, "航空工程材料课程的主要学习内容分为上下") {
-			fmt.Sprintf("debugger")
-		}
 		switch user.CoursesCustom.AutoExam {
 		case 1:
 			message := xuexitong.AIProblemMessage(questionAction.Title, q.Type.String(), xuexitongApi.ExamTurn{

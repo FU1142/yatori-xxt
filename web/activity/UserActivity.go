@@ -2,6 +2,7 @@ package activity
 
 import (
 	"encoding/json"
+	"fmt"
 	"yatori-go-console/config"
 	"yatori-go-console/entity/pojo"
 )
@@ -39,37 +40,18 @@ func (u *UserActivityBase) GetUserCache() any {
 	return u.UserCache
 }
 
-// 构建活动
-func BuildUserActivity(po pojo.UserPO) Activity {
-	switch po.AccountType {
-	case "XUEXITONG":
-		user := config.User{}
-		err2 := json.Unmarshal([]byte(po.UserConfigJson), &user)
-		if err2 != nil {
-			return nil
-		}
-		return &XXTActivity{
-			UserActivityBase: UserActivityBase{
-				User:      user,
-				IsRunning: false,
-				UserCache: nil,
-			},
-		}
-	case "YINGHUA":
-		user := config.User{}
-		err2 := json.Unmarshal([]byte(po.UserConfigJson), &user)
-		if err2 != nil {
-			return nil
-		}
-		return &YingHuaActivity{
-			UserActivityBase: UserActivityBase{
-				User:      user,
-				IsRunning: false,
-				UserCache: nil,
-			},
-		}
-
-	default:
-		return nil
+func BuildUserActivity(po pojo.UserPO) (Activity, error) {
+	if err := config.ValidateAccountType(po.AccountType); err != nil {
+		return nil, err
 	}
+	var user config.User
+	if err := json.Unmarshal([]byte(po.UserConfigJson), &user); err != nil {
+		return nil, fmt.Errorf("账号配置解析失败: %w", err)
+	}
+	if err := config.ValidateAccountType(user.AccountType); err != nil {
+		return nil, err
+	}
+	return &XXTActivity{
+		UserActivityBase: UserActivityBase{User: user},
+	}, nil
 }

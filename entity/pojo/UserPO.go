@@ -11,7 +11,6 @@ import (
 type UserPO struct {
 	Uid            string `gorm:"not null;primaryKey" json:"uid"`                         //唯一Uid
 	AccountType    string `gorm:"not null;column:account_type" json:"accountType"`        //账号类型
-	Url            string `gorm:"not null;column:url" json:"url"`                         //平台url
 	Account        string `gorm:"not null;column:account" json:"account"`                 //账号
 	Password       string `gorm:"not null;column:password" json:"password"`               //密码
 	UserConfigJson string `gorm:"not null;column:user_config_json" json:"userConfigJson"` //配置文件json

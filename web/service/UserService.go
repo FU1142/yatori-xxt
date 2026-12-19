@@ -63,10 +63,13 @@ func AddUserService(c *gin.Context) {
 		})
 		return
 	}
+	if err := config.ValidateAccountType(req.AccountType); err != nil {
+		c.JSON(http.StatusBadRequest, vo.Response{Code: 400, Message: err.Error()})
+		return
+	}
 	//检测账号是否已存在
 	userPo := pojo.UserPO{
 		AccountType: req.AccountType,
-		Url:         req.Url,
 		Account:     req.Account,
 	}
 	user, _ := dao.QueryUser(global.GlobalDB, userPo)
@@ -83,7 +86,6 @@ func AddUserService(c *gin.Context) {
 	userPo.Password = req.Password //设置密码
 	userConfig := config.User{
 		AccountType: userPo.AccountType,
-		URL:         userPo.Url,
 		Account:     userPo.Account,
 		Password:    userPo.Password,
 	}
@@ -138,7 +140,6 @@ func DeleteUserService(c *gin.Context) {
 	} else if req.AccountType != "" && req.Account != "" { //如果uid方式没有，则直接使用账号和账号类型方式联合查询删除
 		err := dao.DeleteUser(global.GlobalDB, &pojo.UserPO{
 			AccountType: req.AccountType,
-			Url:         req.Url,
 			Account:     req.Account,
 		})
 		if err != nil {
@@ -170,6 +171,12 @@ func AccountLoginCheckService(c *gin.Context) {
 			})
 		return
 	}
+	if req.AccountType != "" {
+		if err := config.ValidateAccountType(req.AccountType); err != nil {
+			c.JSON(http.StatusBadRequest, vo.Response{Code: 400, Message: err.Error()})
+			return
+		}
+	}
 	//如果是uid检测登录则先查询
 	if req.Uid != "" {
 		user, _ := dao.QueryUser(global.GlobalDB, pojo.UserPO{Uid: req.Uid})
@@ -181,7 +188,10 @@ func AccountLoginCheckService(c *gin.Context) {
 				})
 			return
 		}
-		//登录逻辑......
+		if err := config.ValidateAccountType(user.AccountType); err != nil {
+			c.JSON(http.StatusBadRequest, vo.Response{Code: 400, Message: err.Error()})
+			return
+		}
 	}
 
 	c.JSON(http.StatusOK, vo.Response{
@@ -204,6 +214,10 @@ func GetAccountInformService(c *gin.Context) {
 		})
 		return
 	}
+	if err := config.ValidateAccountType(user.AccountType); err != nil {
+		c.JSON(http.StatusBadRequest, vo.Response{Code: 400, Message: err.Error()})
+		return
+	}
 	c.JSON(http.StatusOK, gin.H{
 		"code": 200,
 		"msg":  "拉取信息成功",
@@ -224,6 +238,23 @@ func LoginUserService(c *gin.Context) {
 			"msg":  "请求参数错误: " + err.Error(),
 		})
 		return
+	}
+	if req.AccountType != "" {
+		if err := config.ValidateAccountType(req.AccountType); err != nil {
+			c.JSON(http.StatusBadRequest, vo.Response{Code: 400, Message: err.Error()})
+			return
+		}
+	}
+	if req.Uid != "" {
+		user, err := dao.QueryUser(global.GlobalDB, pojo.UserPO{Uid: req.Uid})
+		if err != nil {
+			c.JSON(http.StatusBadRequest, vo.Response{Code: 400, Message: err.Error()})
+			return
+		}
+		if err := config.ValidateAccountType(user.AccountType); err != nil {
+			c.JSON(http.StatusBadRequest, vo.Response{Code: 400, Message: err.Error()})
+			return
+		}
 	}
 
 	c.JSON(http.StatusOK, gin.H{
@@ -261,10 +292,11 @@ func UpdateUserService(c *gin.Context) {
 
 	// 手动挑选可修改字段（最安全方式）
 	if req.AccountType != "" {
+		if err := config.ValidateAccountType(req.AccountType); err != nil {
+			c.JSON(http.StatusBadRequest, vo.Response{Code: 400, Message: err.Error()})
+			return
+		}
 		updateMap["account_type"] = req.AccountType
-	}
-	if req.Url != "" {
-		updateMap["url"] = req.Url
 	}
 	if req.Account != "" {
 		updateMap["account"] = req.Account
@@ -313,11 +345,19 @@ func AccountCourseListService(c *gin.Context) {
 		return
 	}
 
+	if err := config.ValidateAccountType(user.AccountType); err != nil {
+		c.JSON(http.StatusBadRequest, vo.Response{Code: 400, Message: err.Error()})
+		return
+	}
 	userActivity := global.GetUserActivity(*user)
 	//如果没有活动中的账号则添加活动账号
 	if userActivity == nil {
 		//构建用户活动
-		createActivity := activity.BuildUserActivity(*user)
+		createActivity, err := activity.BuildUserActivity(*user)
+		if err != nil {
+			c.JSON(http.StatusBadRequest, vo.Response{Code: 400, Message: err.Error()})
+			return
+		}
 		userActivity = &createActivity
 		global.PutUserActivity(*user, &createActivity)
 	}
@@ -360,9 +400,14 @@ func StartBrushService(c *gin.Context) {
 		})
 		return
 	}
+	if err := config.ValidateAccountType(user.AccountType); err != nil {
+		c.JSON(http.StatusBadRequest, vo.Response{Code: 400, Message: err.Error()})
+		return
+	}
 	userActivity := global.GetUserActivity(*user)
-	if userActivity != nil {
-		//userActivity.IsRunning = false
+	if userActivity == nil {
+		c.JSON(http.StatusBadRequest, vo.Response{Code: 400, Message: "请先拉取课程并登录账号"})
+		return
 	}
 	go func() {
 		// 调用Start方法
@@ -383,20 +428,24 @@ func StopBrushService(c *gin.Context) {
 	})
 	if err != nil {
 		c.JSON(400, gin.H{})
+		return
 	}
 	if user == nil {
 		c.JSON(400, gin.H{})
 		return
 	}
+	if err := config.ValidateAccountType(user.AccountType); err != nil {
+		c.JSON(http.StatusBadRequest, vo.Response{Code: 400, Message: err.Error()})
+		return
+	}
 	userActivity := global.GetUserActivity(*user)
 	if userActivity == nil {
 		c.JSON(400, gin.H{})
+		return
 	}
 	// 根据账号类型断言为具体活动类型并设置IsRunning
 	if xxt, ok := (*userActivity).(*activity.XXTActivity); ok {
 		xxt.IsRunning = false
-	} else if yinghua, ok := (*userActivity).(*activity.YingHuaActivity); ok {
-		yinghua.IsRunning = true
 	}
 	(*userActivity).Stop()
 	//userActivity.Kill()

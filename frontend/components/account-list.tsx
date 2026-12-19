@@ -12,7 +12,6 @@ import {toast} from "@/components/ui/use-toast"
 export type Account = {
     uid: string
     accountType: string
-    url?: string
     account: string
     password: string
     isRunning: boolean
@@ -93,7 +92,6 @@ export function AccountList() {
                     const formattedAccounts: Account[] = response.data.users.map((user, index) => ({
                         uid: user.uid, // 使用索引作为临时ID
                         accountType: user.accountType,
-                        url: user.url,
                         account: user.account,
                         password: user.password,
                         isRunning: user.isRunning,

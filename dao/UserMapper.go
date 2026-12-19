@@ -28,9 +28,6 @@ func DeleteUser(db *gorm.DB, cond *pojo.UserPO) error {
 	if cond.AccountType != "" {
 		det = det.Where("account_type = ?", cond.AccountType)
 	}
-	if cond.Url != "" {
-		det = det.Where("url = ?", cond.Url)
-	}
 	if cond.Account != "" {
 		det = det.Where("account = ?", cond.Account)
 	}
@@ -45,13 +42,14 @@ func QueryUsers(db *gorm.DB, page, pageSize int) ([]pojo.UserPO, int64, error) {
 	var users []pojo.UserPO
 	var total int64
 
-	if err := db.Model(&pojo.UserPO{}).Count(&total).Error; err != nil {
+	if err := db.Model(&pojo.UserPO{}).Where("account_type = ?", "XUEXITONG").Count(&total).Error; err != nil {
 		return nil, 0, errors.New("统计用户总数失败: " + err.Error())
 	}
 
 	offset := (page - 1) * pageSize
 
 	if err := db.
+		Where("account_type = ?", "XUEXITONG").
 		Limit(pageSize).
 		Offset(offset).
 		Order("uid ASC").
@@ -74,9 +72,6 @@ func QueryUser(db *gorm.DB, cond pojo.UserPO) (*pojo.UserPO, error) {
 	}
 	if cond.AccountType != "" {
 		query = query.Where("account_type = ?", cond.AccountType)
-	}
-	if cond.Url != "" {
-		query = query.Where("url = ?", cond.Url)
 	}
 	if cond.Account != "" {
 		query = query.Where("account = ?", cond.Account)

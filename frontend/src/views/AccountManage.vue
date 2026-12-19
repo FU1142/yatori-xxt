@@ -121,7 +121,7 @@ const accounts = ref([
       { id: 2, name: 'React 核心原理', teacher: '王老师', category: '前端', progress: 45, status: 'learning' },
       { id: 3, name: 'Node.js 实战', teacher: '张老师', category: '后端', progress: 100, status: 'completed' },
       { id: 4, name: 'Go 语言入门', teacher: '刘老师', category: '后端', progress: 30, status: 'learning' },
-      { id: 5, name: 'Docker 容器化', teacher: '陈老师', category: '运维', progress: 60, status: 'learning' }
+      { id: 5, name: '学习通课件', teacher: '陈老师', category: '运维', progress: 60, status: 'learning' }
     ]
   },
   {

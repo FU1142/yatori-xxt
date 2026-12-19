@@ -15,7 +15,6 @@ require (
 	github.com/spf13/viper v1.21.0
 	github.com/thedevsaddam/gojsonq v2.3.0+incompatible
 	github.com/yatori-dev/yatori-go-core v0.0.0-20261026155051-dca6f5d65861 //v2.0.5.6
-	golang.org/x/crypto v0.58.0
 	golang.org/x/sys v0.49.0
 	gopkg.in/gomail.v2 v2.0.0-20160411212932-81ebce5c23df
 	gopkg.in/yaml.v3 v3.0.1
@@ -71,6 +70,7 @@ require (
 	go.uber.org/mock v0.6.0 // indirect
 	go.yaml.in/yaml/v3 v3.0.5 // indirect
 	golang.org/x/arch v0.23.0 // indirect
+	golang.org/x/crypto v0.58.0 // indirect
 	golang.org/x/image v0.47.0 // indirect
 	golang.org/x/net v0.61.0 // indirect
 	golang.org/x/text v0.43.0 // indirect

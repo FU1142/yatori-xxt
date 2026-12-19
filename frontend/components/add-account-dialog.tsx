@@ -16,7 +16,6 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Eye, EyeOff } from "lucide-react"
 import type { Account } from "@/components/account-list"
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { addAccount as apiAddAccount } from "@/api/accountApi"
 import { toast } from "@/components/ui/use-toast"
 
@@ -27,8 +26,6 @@ type AddAccountDialogProps = {
 }
 
 export function AddAccountDialog({ open, onOpenChange, onAdd }: AddAccountDialogProps) {
-    const [accountType, setAccountType] = useState("")
-    const [url, setUrl] = useState("")
     const [account, setAccount] = useState("")
     const [password, setPassword] = useState("")
     const [showPassword, setShowPassword] = useState(false)
@@ -38,20 +35,10 @@ export function AddAccountDialog({ open, onOpenChange, onAdd }: AddAccountDialog
         e.preventDefault()
 
         // 验证必填字段
-        if (!accountType.trim() || !account.trim() || !password.trim()) {
+        if (!account.trim() || !password.trim()) {
             toast({
                 title: "表单验证失败",
                 description: "请填写所有必填字段",
-                variant: "destructive",
-            })
-            return
-        }
-
-        // 当选择英华学堂时，需要验证url字段
-        if (accountType.trim() === "YINGHUA" && !url.trim()) {
-            toast({
-                title: "表单验证失败",
-                description: "请填写英华学堂的平台URL",
                 variant: "destructive",
             })
             return
@@ -62,8 +49,7 @@ export function AddAccountDialog({ open, onOpenChange, onAdd }: AddAccountDialog
         try {
             // 调用API添加账号
             const response = await apiAddAccount({
-                accountType: accountType.trim(),
-                url: accountType.trim() === "YINGHUA" ? url.trim() : "",
+                accountType: "XUEXITONG",
                 account: account.trim(),
                 password: password.trim(),
             })
@@ -82,21 +68,18 @@ export function AddAccountDialog({ open, onOpenChange, onAdd }: AddAccountDialog
                 } else {
                     // 如果API没有返回完整的账号数据，创建一个简化版
                     const newAccount = {
-                        accountType: accountType.trim(),
+                        accountType: "XUEXITONG",
                         account: account.trim(),
                         password: password.trim(),
                         status: "active",
                         courseCount: 0,
                         lastLogin: new Date().toLocaleString("zh-CN"),
-                        url: accountType.trim() === "YINGHUA" ? url.trim() : undefined,
                         uid: Date.now().toString(), // 生成临时UID
                     } as Account
                     onAdd(newAccount)
                 }
 
                 // 清空表单
-                setAccountType("")
-                setUrl("")
                 setAccount("")
                 setPassword("")
 
@@ -132,32 +115,6 @@ export function AddAccountDialog({ open, onOpenChange, onAdd }: AddAccountDialog
                 </DialogHeader>
                 <form onSubmit={handleSubmit}>
                     <div className="space-y-4 py-4">
-                        <div className="space-y-2">
-                            <Label htmlFor="account">平台</Label>
-                            <Select value={accountType} onValueChange={setAccountType}>
-                                <SelectTrigger id="platform" className="w-full">
-                                    <SelectValue placeholder="请选择账号平台" />
-                                </SelectTrigger>
-                                <SelectContent>
-                                    <SelectItem value="XUEXITONG">学习通</SelectItem>
-                                    <SelectItem value="YINGHUA">英华学堂</SelectItem>
-                                </SelectContent>
-                            </Select>
-                        </div>
-
-                        {/* 仅当选择英华学堂时显示平台URL输入项 */}
-                        {accountType === "YINGHUA" && (
-                            <div className="space-y-2">
-                                <Label htmlFor="url">平台URL</Label>
-                                <Input
-                                    id="url"
-                                    placeholder="请输入英华学堂的平台URL"
-                                    value={url}
-                                    onChange={(e) => setUrl(e.target.value)}
-                                />
-                            </div>
-                        )}
-
                         <div className="space-y-2">
                             <Label htmlFor="account">账号</Label>
                             <Input

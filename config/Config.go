@@ -57,22 +57,20 @@ type CoursesSettings struct {
 	ExcludeExams []string `json:"excludeExams" yaml:"excludeExams"`
 }
 type CoursesCustom struct {
-	StudyTime       string            `json:"studyTime" yaml:"studyTime"`             //WeLearn设置刷学时的时候范围
 	CxNode          *int              `json:"cxNode" yaml:"cxNode"`                   //学习通多任务点模式下设置同时任务点数量
 	CxChapterTestSw *int              `json:"cxChapterTestSw" yaml:"cxChapterTestSw"` //学习通是否开启章测
 	CxWorkSw        *int              `json:"cxWorkSw" yaml:"cxWorkSw"`               //学习通是否开启作业
 	CxExamSw        *int              `json:"cxExamSw" yaml:"cxExamSw"`               //学习通是否开启考试
 	ShuffleSw       int               `json:"shuffleSw" yaml:"shuffleSw"`             //是否打乱顺序学习，1为打乱顺序，0为不打乱
 	VideoModel      int               `json:"videoModel" yaml:"videoModel"`           //观看视频模式
-	AutoExam        int               `json:"autoExam" yaml:"autoExam"`               //自动答题模式：0=不答题，1=AI答题，2=外置题库答题（海旗为内置标答答题），3=学习通内置AI
-	ExamAutoSubmit  int               `json:"examAutoSubmit" yaml:"examAutoSubmit"`   //是否自动提交试卷
+	AutoExam        int               `json:"autoExam" yaml:"autoExam"`
+	ExamAutoSubmit  int               `json:"examAutoSubmit" yaml:"examAutoSubmit"` //是否自动提交试卷
 	ExcludeCourses  []string          `json:"excludeCourses" yaml:"excludeCourses"`
 	IncludeCourses  []string          `json:"includeCourses" yaml:"includeCourses"`
 	CoursesSettings []CoursesSettings `json:"coursesSettings" yaml:"coursesSettings"`
 }
 type User struct {
 	AccountType   string        `json:"accountType" yaml:"accountType"`
-	URL           string        `json:"url"`
 	RemarkName    string        `json:"remarkName,omitempty" yaml:"remarkName,omitempty" mapstructure:"remarkName"` //可选备注名
 	Account       string        `json:"account"`
 	Password      string        `json:"password"`
@@ -127,6 +125,11 @@ func ReadJsonConfig(filePath string) JSONDataForConfig {
 	if err != nil {
 		log.Fatal(err)
 	}
+	for _, user := range configJson.Users {
+		if err := ValidateAccountType(user.AccountType); err != nil {
+			log.Fatal(err)
+		}
+	}
 	registerRemarkNames(&configJson)
 	return configJson
 }
@@ -137,9 +140,6 @@ func defaultValue(config *JSONDataForConfig) {
 		v := []int{0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10}
 		if config.Users[i].CoursesCustom.CxNode == nil {
 			(&config.Users[i].CoursesCustom).CxNode = &v[3]
-		}
-		if config.Users[i].CoursesCustom.CxChapterTestSw == nil {
-			(&config.Users[i].CoursesCustom).CxChapterTestSw = &v[1]
 		}
 		if config.Users[i].CoursesCustom.CxChapterTestSw == nil {
 			(&config.Users[i].CoursesCustom).CxChapterTestSw = &v[1]
@@ -165,14 +165,25 @@ func ReadConfig(filePath string) JSONDataForConfig {
 		log.Fatal(err)
 	}
 	err = viper.Unmarshal(&configJson)
-	defaultValue(&configJson) //设置默认值
-	registerRemarkNames(&configJson)
-
 	if err != nil {
 		log2.Print(log2.INFO, log2.BoldRed, "配置文件读取失败，请检查配置文件填写是否正确")
 		log.Fatal(err)
 	}
+	for _, user := range configJson.Users {
+		if err := ValidateAccountType(user.AccountType); err != nil {
+			log.Fatal(err)
+		}
+	}
+	defaultValue(&configJson)
+	registerRemarkNames(&configJson)
 	return configJson
+}
+
+func ValidateAccountType(accountType string) error {
+	if accountType != "XUEXITONG" {
+		return fmt.Errorf("平台类型 %q 无效，仅支持 XUEXITONG", accountType)
+	}
+	return nil
 }
 
 // CmpCourse 比较是否存在对应课程,匹配上了则true，没有匹配上则是false

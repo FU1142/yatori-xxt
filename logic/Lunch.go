@@ -4,17 +4,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"sync"
 	"yatori-go-console/config"
-	"yatori-go-console/logic/cqie"
-	"yatori-go-console/logic/enaea"
-	"yatori-go-console/logic/haiqikeji"
-	"yatori-go-console/logic/icve"
-	"yatori-go-console/logic/ketangx"
-	qsxt "yatori-go-console/logic/qingshuxuetang"
-	"yatori-go-console/logic/welearn"
 	"yatori-go-console/logic/xuexitong"
-	"yatori-go-console/logic/yinghua"
 	utils2 "yatori-go-console/utils"
 	"yatori-go-console/web"
 
@@ -77,13 +68,11 @@ func Lunch() {
 		setConfig.Setting.AiSetting.AiType = "TONGYI"
 		setConfig.Setting.ApiQueSetting.Url = "http://localhost:8083"
 
-		accountType := config.GetUserInput("请输入平台类型 (如 YINGHUA)(全大写): ")
-		url := config.GetUserInput("请输入平台的URL链接 (可留空): ")
 		account := config.GetUserInput("请输入账号: ")
 		password := config.GetUserInput("请输入密码: ")
 
-		videoModel := config.GetUserInput("请输入刷视频模式 (0-不刷, 1-普通模式, 2-暴力模式, 3-去红模式): ")
-		autoExam := config.GetUserInput("是否自动考试? (0-不考试, 1-AI考试, 2-外部题库对接考试): ")
+		videoModel := config.GetUserInput("请输入视频模式 (0-关闭, 1-普通模式, 2-多课程模式, 3-多任务点模式): ")
+		autoExam := config.GetUserInput("请输入答题模式 (0-关闭, 1-AI答题, 2-外部题库, 3-学习通内置AI): ")
 		examAutoSubmit := config.GetUserInput("考完试是否自动提交试卷? (0-否, 1-是): ")
 		includeCourses := config.GetUserInput("请输入需要包含的课程名称，多个用(英文逗号)分隔(可留空): ")
 		excludeCourses := config.GetUserInput("请输入需要排除的课程名称，多个用(英文逗号)分隔(可留空): ")
@@ -104,8 +93,7 @@ func Lunch() {
 		}
 
 		user := config.User{
-			AccountType: accountType,
-			URL:         url,
+			AccountType: "XUEXITONG",
 			Account:     account,
 			Password:    password,
 			CoursesCustom: config.CoursesCustom{
@@ -146,84 +134,10 @@ func Lunch() {
 	lg.Print(lg.INFO, lg.Red, "Yatori --- ", "所有任务执行完毕")
 }
 
-var platformLock sync.WaitGroup //平台锁
-// brushBlock 刷课执行块
 func brushBlock(configData *config.JSONDataForConfig) {
-	//统一登录模块------------------------------------------------------------------
-	yingHuaAccount := yinghua.FilterAccount(configData)
-	yingHuaOperation := yinghua.UserLoginOperation(yingHuaAccount)
-	enaeaAccount := enaea.FilterAccount(configData)
-	enaeaOperation := enaea.UserLoginOperation(enaeaAccount)
-	cqieAccount := cqie.FilterAccount(configData)
-	cqieOpertation := cqie.UserLoginOperation(cqieAccount)
-	xueXiTongAccount := xuexitong.FilterAccount(configData)
-	xueXiTongOperation := xuexitong.UserLoginOperation(xueXiTongAccount)
-	ketangxAccount := ketangx.FilterAccount(configData)
-	ketangxOperation := ketangx.UserLoginOperation(ketangxAccount)
-	welearnAccount := welearn.FilterAccount(configData)
-	welearnOperation := welearn.UserLoginOperation(welearnAccount)
-	icveAccount := icve.FilterAccount(configData)
-	icveOperation := icve.UserLoginOperation(icveAccount)
-	qsxtAccount := qsxt.FilterAccount(configData)
-	qsxtOperation := qsxt.UserLoginOperation(qsxtAccount)
-	hqkjAccount := haiqikeji.FilterAccount(configData)
-	hqkjOperation := haiqikeji.UserLoginOperation(hqkjAccount)
-
-	//统一刷课---------------------------------------------------------------------
-	//英华
-	platformLock.Add(1)
-	go func() {
-		yinghua.RunBrushOperation(configData.Setting, yingHuaAccount, yingHuaOperation) //英华统一刷课模块
-		platformLock.Done()
-	}()
-	//学习公社
-	platformLock.Add(1)
-	go func() {
-		enaea.RunBrushOperation(configData.Setting, enaeaAccount, enaeaOperation) //学习公社统一刷课模块
-		platformLock.Done()
-	}()
-	platformLock.Add(1)
-	go func() {
-		cqie.RunBrushOperation(configData.Setting, cqieAccount, cqieOpertation) //重庆工程学院CQIE刷课模块
-		platformLock.Done()
-	}()
-	//学习通
-	platformLock.Add(1)
-	go func() {
-		xuexitong.RunBrushOperation(configData.Setting, xueXiTongAccount, xueXiTongOperation) //英华统一刷课模块
-		platformLock.Done()
-	}()
-	//码上研训
-	platformLock.Add(1)
-	go func() {
-		ketangx.RunBrushOperation(configData.Setting, ketangxAccount, ketangxOperation) //码上研训统一刷课模块
-		platformLock.Done()
-	}()
-	//WeLearn
-	platformLock.Add(1)
-	go func() {
-		welearn.RunBrushOperation(configData.Setting, welearnAccount, welearnOperation) //码上研训统一刷课模块
-		platformLock.Done()
-	}()
-	//icve
-	platformLock.Add(1)
-	go func() {
-		icve.RunBrushOperation(configData.Setting, icveAccount, icveOperation) //码上研训统一刷课模块
-		platformLock.Done()
-	}()
-	//青书学堂
-	platformLock.Add(1)
-	go func() {
-		qsxt.RunBrushOperation(configData.Setting, qsxtAccount, qsxtOperation) //青书学堂统一刷课模块
-		platformLock.Done()
-	}()
-	//海旗科技
-	platformLock.Add(1)
-	go func() {
-		haiqikeji.RunBrushOperation(configData.Setting, hqkjAccount, hqkjOperation) //海旗科技统一刷课模块
-		platformLock.Done()
-	}()
-	platformLock.Wait()
+	users := xuexitong.FilterAccount(configData)
+	operations := xuexitong.UserLoginOperation(users)
+	xuexitong.RunBrushOperation(configData.Setting, users, operations)
 }
 
 // configJsonCheck 配置文件检测检验
@@ -235,17 +149,7 @@ func configJsonCheck(configData *config.JSONDataForConfig) {
 	if len(configData.Users) > 5 {
 		os.Exit(0)
 	}
-	//防止用户填完整url
-	for i, v := range configData.Users {
-
-		if v.AccountType == "YINGHUA" || v.AccountType == "HQKJ" {
-			if !strings.HasPrefix(v.URL, "http") {
-				lg.Print(lg.INFO, lg.BoldRed, "账号", v.Account, "未配置正确url，请先在config文件中配置好相应账号信息")
-				os.Exit(0)
-			}
-			split := strings.Split(v.URL, "/")
-			(*configData).Users[i].URL = split[0] + "/" + split[1] + "/" + split[2]
-		}
+	for _, v := range configData.Users {
 
 		//如果有账号开启代理，那么标记Flag就未true
 		if v.IsProxy == 1 {

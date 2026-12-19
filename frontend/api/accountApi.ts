@@ -4,7 +4,6 @@ import type { Account } from '@/components/account-list'
 // 定义请求和响应类型
 export interface AddAccountParams {
   accountType: string
-  url:string
   account: string
   password: string
 }
@@ -33,7 +32,7 @@ export interface GetAccountsResponse {
   code: number
   message: string
   data: {
-    users: Array<{ uid:string;accountType: string;url: string; account: string; password: string;isRunning: boolean; userConfigJson: string }>
+    users: Array<{ uid:string;accountType: string;account: string; password: string;isRunning: boolean; userConfigJson: string }>
     total: number
   }
 }
