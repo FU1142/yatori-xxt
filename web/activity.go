@@ -1,10 +1,9 @@
-package activity
+package web
 
 import (
 	"encoding/json"
 	"fmt"
 	"yatori-go-console/config"
-	"yatori-go-console/entity/pojo"
 )
 
 // Activity 统一接口
@@ -40,7 +39,7 @@ func (u *UserActivityBase) GetUserCache() any {
 	return u.UserCache
 }
 
-func BuildUserActivity(po pojo.UserPO) (Activity, error) {
+func BuildUserActivity(po UserPO) (Activity, error) {
 	if err := config.ValidateAccountType(po.AccountType); err != nil {
 		return nil, err
 	}

@@ -1,4 +1,4 @@
-package service
+package web
 
 import (
 	"encoding/json"
@@ -7,8 +7,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-	"yatori-go-console/entity/pojo"
-	"yatori-go-console/global"
 
 	"github.com/gin-gonic/gin"
 	"gorm.io/driver/sqlite"
@@ -25,10 +23,10 @@ func TestAccountPlatformBoundary(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { sqlDB.Close() })
-	previousDB := global.GlobalDB
-	global.GlobalDB = db
-	t.Cleanup(func() { global.GlobalDB = previousDB })
-	if err := db.AutoMigrate(&pojo.UserPO{}); err != nil {
+	previousDB := GlobalDB
+	GlobalDB = db
+	t.Cleanup(func() { GlobalDB = previousDB })
+	if err := db.AutoMigrate(&UserPO{}); err != nil {
 		t.Fatal(err)
 	}
 	router := gin.New()
@@ -80,7 +78,7 @@ func TestAccountPlatformBoundary(t *testing.T) {
 			}
 		})
 	}
-	old := pojo.UserPO{Uid: "legacy", AccountType: "REMOVED", Account: "old", Password: "test", UserConfigJson: `{}`}
+	old := UserPO{Uid: "legacy", AccountType: "REMOVED", Account: "old", Password: "test", UserConfigJson: `{}`}
 	if err := db.Create(&old).Error; err != nil {
 		t.Fatal(err)
 	}
@@ -88,8 +86,8 @@ func TestAccountPlatformBoundary(t *testing.T) {
 	router.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/list", nil))
 	var listed struct {
 		Data struct {
-			Users []pojo.UserPO `json:"users"`
-			Total int64         `json:"total"`
+			Users []UserPO `json:"users"`
+			Total int64    `json:"total"`
 		} `json:"data"`
 	}
 	if err := json.Unmarshal(response.Body.Bytes(), &listed); err != nil {

@@ -5,7 +5,6 @@ import (
 	"path/filepath"
 	"strings"
 	"yatori-go-console/config"
-	"yatori-go-console/logic/xuexitong"
 	utils2 "yatori-go-console/utils"
 	"yatori-go-console/web"
 
@@ -22,7 +21,7 @@ func fileExists(fileName string) bool {
 	return !info.IsDir()
 }
 
-func Lunch() {
+func Launch() {
 	cacheDir, err := os.UserCacheDir()
 	if err != nil {
 		lg.Print(lg.INFO, lg.BoldRed, "启动失败，无法获取系统缓存目录：", err.Error())
@@ -135,9 +134,9 @@ func Lunch() {
 }
 
 func brushBlock(configData *config.JSONDataForConfig) {
-	users := xuexitong.FilterAccount(configData)
-	operations := xuexitong.UserLoginOperation(users)
-	xuexitong.RunBrushOperation(configData.Setting, users, operations)
+	users := FilterAccount(configData)
+	operations := UserLoginOperation(users)
+	RunBrushOperation(configData.Setting, users, operations)
 }
 
 // configJsonCheck 配置文件检测检验

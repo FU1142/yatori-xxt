@@ -16,7 +16,7 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Eye, EyeOff } from "lucide-react"
 import type { Account } from "@/components/account-list"
-import { addAccount as apiAddAccount } from "@/api/accountApi"
+import { addAccount as apiAddAccount } from "@/lib/api"
 import { toast } from "@/components/ui/use-toast"
 
 type AddAccountDialogProps = {

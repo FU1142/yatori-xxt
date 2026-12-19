@@ -8,8 +8,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"yatori-go-console/dao"
-	"yatori-go-console/global"
 
 	"github.com/gin-gonic/gin"
 )
@@ -17,20 +15,29 @@ import (
 // ServiceInit 统一初始化
 func ServiceInit() {
 	// 初始化数据库
-	dbInit, err := dao.SqliteInit()
+	dbInit, err := SqliteInit()
 	if err != nil {
 		panic(err)
 	}
-	global.GlobalDB = dbInit
+	GlobalDB = dbInit
 
 	// 初始化服务器
 	initServer := serverInit()
 	initServer.Run(":8080")
 }
 
-// Group 封装 gin.RouterGroup
-type Group struct {
-	*gin.RouterGroup
+// registerAPIV1Routes 注册 v1 API 路由
+func registerAPIV1Routes(router *gin.RouterGroup) {
+	router.GET("/v1/accountList", UserListService)
+	router.POST("/v1/addAccount", AddUserService)
+	router.POST("/v1/deleteAccount", DeleteUserService)
+	router.POST("/v1/updateAccount", UpdateUserService)
+	router.POST("/v1/accountLoginCheck", AccountLoginCheckService)
+	router.GET("/v1/getAccountInformForUid/:uid", GetAccountInformService)
+	router.GET("/v1/getAccountCourseList/:uid", AccountCourseListService)
+	router.GET("/v1/startBrush/:uid", StartBrushService)
+	router.GET("/v1/stopBrush/:uid", StopBrushService)
+	router.GET("/v1/streamLog/:id", StreamLog)
 }
 
 // serverInit 初始化 Gin 服务
@@ -45,7 +52,7 @@ func serverInit() *gin.Engine {
 	apiGroup.GET("/test", func(c *gin.Context) {
 		c.JSON(200, gin.H{"message": "API working"})
 	})
-	Group{apiGroup}.ApiV1Router()
+	registerAPIV1Routes(apiGroup)
 
 	// 2️⃣ 单一路由处理 - 避免冲突
 	router.GET("/web/*filepath", func(c *gin.Context) {

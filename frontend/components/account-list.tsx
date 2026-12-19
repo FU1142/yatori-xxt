@@ -6,7 +6,7 @@ import {AccountDetail} from "@/components/account-detail"
 import {Button} from "@/components/ui/button"
 import {Plus} from "lucide-react"
 import {AddAccountDialog} from "@/components/add-account-dialog"
-import {getAccounts, deleteAccountForUid as apiDeleteAccountForUid} from "@/api/accountApi"
+import { getAccounts, deleteAccountForUid as apiDeleteAccountForUid } from "@/lib/api"
 import {toast} from "@/components/ui/use-toast"
 
 export type Account = {

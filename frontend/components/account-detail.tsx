@@ -11,9 +11,8 @@ import {Progress} from "@/components/ui/progress"
 import {Select, SelectContent, SelectItem, SelectTrigger, SelectValue} from "@/components/ui/select"
 import {ArrowLeft, Play, Pause, User, Check, BookOpen, Loader2, Eye, EyeOff, KeyRound, Leaf, Trash2, Lock, RefreshCcw} from "lucide-react"
 import type {Account, Course} from "@/components/account-list"
-import {getPlatformName} from "@/utils/platformUtils"
-import {getCourseList} from "@/api/courseApi";
-import {addAccount as apiAddAccount} from "@/api";
+import { getPlatformName } from "@/lib/utils"
+import { getCourseList, addAccount as apiAddAccount } from "@/lib/api"
 import {toast} from "@/components/ui/use-toast";
 
 type AccountDetailProps = {

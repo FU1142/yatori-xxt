@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
 import { User, BookOpen, Clock, Trash2, Eye, EyeOff, KeyRound, Leaf } from "lucide-react"
 import type { Account } from "@/components/account-list"
-import { getPlatformName } from "@/utils/platformUtils"
+import { getPlatformName } from "@/lib/utils"
 import {
     Dialog,
     DialogContent,

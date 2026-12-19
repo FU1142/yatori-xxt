@@ -15,6 +15,10 @@ import (
 	log2 "github.com/yatori-dev/yatori-go-core/utils/log"
 )
 
+var AccountTypeStr = map[string]string{
+	"XUEXITONG": "学习通",
+}
+
 type JSONDataForConfig struct {
 	Setting Setting `json:"setting"`
 	Users   []User  `json:"users"`

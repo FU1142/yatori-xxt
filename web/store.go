@@ -1,27 +1,44 @@
-package dao
+package web
 
 import (
 	"errors"
-	"yatori-go-console/entity/pojo"
+	"time"
 
+	"gorm.io/driver/sqlite"
 	"gorm.io/gorm"
 )
 
-// 插入用户
-func InsertUser(db *gorm.DB, user *pojo.UserPO) error {
+// SqliteInit 初始化 Sqlite
+func SqliteInit() (*gorm.DB, error) {
+	db, err := gorm.Open(sqlite.Open("yatori.db"), &gorm.Config{})
+	if err != nil {
+		return nil, err
+	}
+	if err = db.AutoMigrate(&UserPO{}); err != nil {
+		return nil, err
+	}
+
+	sqlDB, err := db.DB()
+	if err != nil {
+		return nil, err
+	}
+	sqlDB.SetMaxIdleConns(10)
+	sqlDB.SetMaxOpenConns(100)
+	sqlDB.SetConnMaxLifetime(time.Hour)
+	return db, nil
+}
+
+// InsertUser 插入用户
+func InsertUser(db *gorm.DB, user *UserPO) error {
 	if err := db.Create(&user).Error; err != nil {
 		return errors.New("插入数据失败: " + err.Error())
 	}
-	//log2.Print(log2.DEBUG, "插入数据成功")
 	return nil
 }
 
-// 删除指定uid用户
-func DeleteUser(db *gorm.DB, cond *pojo.UserPO) error {
-
-	det := db.Model(&pojo.UserPO{})
-
-	// 动态拼接查询条件（如果字段非空才加入查询）
+// DeleteUser 删除指定条件用户
+func DeleteUser(db *gorm.DB, cond *UserPO) error {
+	det := db.Model(&UserPO{})
 	if cond.Uid != "" {
 		det = det.Where("uid = ?", cond.Uid)
 	}
@@ -31,23 +48,22 @@ func DeleteUser(db *gorm.DB, cond *pojo.UserPO) error {
 	if cond.Account != "" {
 		det = det.Where("account = ?", cond.Account)
 	}
-	if err := det.Delete(&pojo.UserPO{}).Error; err != nil {
+	if err := det.Delete(&UserPO{}).Error; err != nil {
 		return errors.New("删除用户失败: " + err.Error())
 	}
 	return nil
 }
 
-// 查询用户
-func QueryUsers(db *gorm.DB, page, pageSize int) ([]pojo.UserPO, int64, error) {
-	var users []pojo.UserPO
+// QueryUsers 分页查询学习通用户
+func QueryUsers(db *gorm.DB, page, pageSize int) ([]UserPO, int64, error) {
+	var users []UserPO
 	var total int64
 
-	if err := db.Model(&pojo.UserPO{}).Where("account_type = ?", "XUEXITONG").Count(&total).Error; err != nil {
+	if err := db.Model(&UserPO{}).Where("account_type = ?", "XUEXITONG").Count(&total).Error; err != nil {
 		return nil, 0, errors.New("统计用户总数失败: " + err.Error())
 	}
 
 	offset := (page - 1) * pageSize
-
 	if err := db.
 		Where("account_type = ?", "XUEXITONG").
 		Limit(pageSize).
@@ -60,13 +76,11 @@ func QueryUsers(db *gorm.DB, page, pageSize int) ([]pojo.UserPO, int64, error) {
 	return users, total, nil
 }
 
-// QueryUser 查询单个用户（根据传入的 User 字段自动匹配）
-func QueryUser(db *gorm.DB, cond pojo.UserPO) (*pojo.UserPO, error) {
-	var user pojo.UserPO
+// QueryUser 查询单个用户
+func QueryUser(db *gorm.DB, cond UserPO) (*UserPO, error) {
+	var user UserPO
+	query := db.Model(&UserPO{})
 
-	query := db.Model(&pojo.UserPO{})
-
-	// 动态拼接查询条件（如果字段非空才加入查询）
 	if cond.Uid != "" {
 		query = query.Where("uid = ?", cond.Uid)
 	}
@@ -80,7 +94,6 @@ func QueryUser(db *gorm.DB, cond pojo.UserPO) (*pojo.UserPO, error) {
 		query = query.Where("password = ?", cond.Password)
 	}
 
-	// 执行查询
 	if err := query.First(&user).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil, errors.New("用户不存在")
@@ -96,14 +109,10 @@ func UpdateUser(db *gorm.DB, uid string, updateData map[string]interface{}) erro
 	if uid == "" {
 		return errors.New("更新失败: UID 不能为空")
 	}
-
-	// 执行更新
-	if err := db.Model(&pojo.UserPO{}).
+	if err := db.Model(&UserPO{}).
 		Where("uid = ?", uid).
 		Updates(updateData).Error; err != nil {
-
 		return errors.New("更新用户失败: " + err.Error())
 	}
-
 	return nil
 }

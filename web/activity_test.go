@@ -1,9 +1,6 @@
-package activity
+package web
 
-import (
-	"testing"
-	"yatori-go-console/entity/pojo"
-)
+import "testing"
 
 func TestBuildUserActivity(t *testing.T) {
 	tests := []struct {
@@ -19,7 +16,7 @@ func TestBuildUserActivity(t *testing.T) {
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			built, err := BuildUserActivity(pojo.UserPO{AccountType: test.accountType, UserConfigJson: test.configJSON})
+			built, err := BuildUserActivity(UserPO{AccountType: test.accountType, UserConfigJson: test.configJSON})
 			if (err != nil) != test.wantError {
 				t.Fatalf("BuildUserActivity() error = %v", err)
 			}
