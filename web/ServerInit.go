@@ -2,7 +2,6 @@ package web
 
 import (
 	"bytes"
-	"fmt"
 	"io"
 	"log"
 	"net/http"
@@ -141,29 +140,6 @@ func Cors() gin.HandlerFunc {
 		}
 		c.Next()
 	}
-}
-
-// checkAssetsDir 检查静态资源目录是否存在
-func checkAssetsDir() error {
-	assetsPath := "./assets/web"
-	if _, err := os.Stat(assetsPath); os.IsNotExist(err) {
-		return fmt.Errorf("静态资源目录不存在: %s，请确保 Next.js 项目已构建并输出到该目录", assetsPath)
-	}
-
-	// 检查必要的文件是否存在
-	requiredFiles := []string{
-		"配置文件生成器.html",
-		"_next/static",
-	}
-
-	for _, file := range requiredFiles {
-		fullPath := filepath.Join(assetsPath, file)
-		if _, err := os.Stat(fullPath); os.IsNotExist(err) {
-			return fmt.Errorf("必要的静态资源文件不存在: %s", fullPath)
-		}
-	}
-
-	return nil
 }
 
 // LoggerMiddleware 日志中间件

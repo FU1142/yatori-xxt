@@ -2,9 +2,6 @@ package web
 
 import "yatori-go-console/web/controller"
 
-func (router Group) StaticRouter() {
-	// 主页已在ServerInit.go中用router.StaticFile注册
-}
 func (router Group) ApiV1Router() {
 	var userApi controller.UserApi
 	router.GET("/v1/accountList", userApi.AccountListController)                      //拉取账号列表
