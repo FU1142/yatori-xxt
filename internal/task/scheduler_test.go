@@ -49,7 +49,7 @@ func newDailyLimitTaskManager(t *testing.T, status string, autoResume bool) (*Ma
 	if err := db.Create(&row).Error; err != nil {
 		t.Fatal(err)
 	}
-	manager := NewManager(db, NewLogHub(t.TempDir(), 20))
+	manager := NewManager(db, NewLogHub(20))
 	manager.CoursePuller = func(config.User) ([]aggregation.Course, error) {
 		return []aggregation.Course{{Key: "class-1", CourseName: "课程 A"}}, nil
 	}

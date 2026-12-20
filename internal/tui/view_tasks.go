@@ -42,31 +42,78 @@ func (m *appModel) loadTaskLogsCmd(taskID string) tea.Cmd {
 	}
 }
 
+func (m *appModel) syncTaskInspectorContent(gotoBottom bool) {
+	if len(m.tasks) == 0 || m.taskCursor >= len(m.tasks) {
+		m.taskLogView.SetContent("")
+		return
+	}
+	w := max(20, m.taskLogView.Width)
+	if m.taskInspectJSON {
+		m.taskLogView.SetContent(highlightJSON(m.tasks[m.taskCursor].ConfigSnapshotJSON, w))
+		m.taskLogView.GotoTop()
+		return
+	}
+	m.taskLogView.SetContent(highlightLogLines(m.taskLogLines, w))
+	if gotoBottom {
+		m.taskLogView.GotoBottom()
+	}
+}
+
 func (m *appModel) updateTasks(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	acc, ok := m.activeAccount()
 	if !ok {
-		if msg.String() == "enter" || msg.String() == "a" {
-			return m, m.openLoginModal(loginPassword)
+		switch msg.String() {
+		case "enter", "a", " ":
+			return m, m.switchTab(tabAccounts)
+		case "left":
+			return m, m.switchTab(tabCourses)
+		case "right":
+			return m, m.switchTab(tabSettings)
+		}
+		return m, nil
+	}
+
+	if len(m.tasks) == 0 {
+		switch msg.String() {
+		case "left":
+			return m, m.switchTab(tabCourses)
+		case "right":
+			return m, m.switchTab(tabSettings)
+		case "r":
+			return m, m.loadTasksCmd(acc.ID, m.tasksPage)
 		}
 		return m, nil
 	}
 
 	if m.taskFocusLogs {
 		switch msg.String() {
-		case "esc":
+		case "esc", "left", "h":
 			m.taskFocusLogs = false
 			return m, nil
+		case "right", "l":
+			return m, m.switchTab(tabSettings)
+		case "v":
+			m.taskInspectJSON = !m.taskInspectJSON
+			m.syncTaskInspectorContent(!m.taskInspectJSON && m.taskAutoFollow)
+			return m, nil
+		case " ":
+			if !m.taskInspectJSON {
+				m.taskAutoFollow = !m.taskAutoFollow
+				if m.taskAutoFollow {
+					m.taskLogView.GotoBottom()
+				}
+			}
+			return m, nil
 		case "g":
+			m.taskAutoFollow = false
 			m.taskLogView.GotoTop()
 			return m, nil
 		case "G":
+			m.taskAutoFollow = true
 			m.taskLogView.GotoBottom()
 			return m, nil
 		case "r":
-			if len(m.tasks) > 0 {
-				return m, m.loadTaskLogsCmd(m.tasks[m.taskCursor].ID)
-			}
-			return m, nil
+			return m, m.loadTaskLogsCmd(m.tasks[m.taskCursor].ID)
 		}
 		var cmd tea.Cmd
 		m.taskLogView, cmd = m.taskLogView.Update(msg)
@@ -74,25 +121,31 @@ func (m *appModel) updateTasks(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	}
 
 	switch msg.String() {
+	case "left", "h":
+		return m, m.switchTab(tabCourses)
+	case "right", "l", "enter":
+		m.taskFocusLogs = true
+		return m, m.loadTaskLogsCmd(m.tasks[m.taskCursor].ID)
 	case "up", "k":
 		if m.taskCursor > 0 {
 			m.taskCursor--
-			if len(m.tasks) > 0 {
-				return m, m.loadTaskLogsCmd(m.tasks[m.taskCursor].ID)
+			if m.taskInspectJSON {
+				m.syncTaskInspectorContent(false)
 			}
+			return m, m.loadTaskLogsCmd(m.tasks[m.taskCursor].ID)
 		}
 	case "down", "j":
 		if m.taskCursor < len(m.tasks)-1 {
 			m.taskCursor++
-			if len(m.tasks) > 0 {
-				return m, m.loadTaskLogsCmd(m.tasks[m.taskCursor].ID)
+			if m.taskInspectJSON {
+				m.syncTaskInspectorContent(false)
 			}
-		}
-	case "enter", "l":
-		if len(m.tasks) > 0 {
-			m.taskFocusLogs = true
 			return m, m.loadTaskLogsCmd(m.tasks[m.taskCursor].ID)
 		}
+	case "v":
+		m.taskInspectJSON = !m.taskInspectJSON
+		m.syncTaskInspectorContent(!m.taskInspectJSON && m.taskAutoFollow)
+		return m, nil
 	case "r":
 		return m, m.loadTasksCmd(acc.ID, m.tasksPage)
 	case "]", "n", "pgdown":
@@ -108,9 +161,6 @@ func (m *appModel) updateTasks(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			return m, m.loadTasksCmd(acc.ID, m.tasksPage)
 		}
 	case "x", "s":
-		if len(m.tasks) == 0 {
-			return m, nil
-		}
 		row := m.tasks[m.taskCursor]
 		title := clean(strings.Join(m.client.taskManager.TaskCourseNames(row), "、"))
 		if title == "" {
@@ -119,6 +169,7 @@ func (m *appModel) updateTasks(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m.modal = modalStopTask
 		m.stopTargetID = row.ID
 		m.stopTargetTitle = title
+		m.stopConfirmBtn = 0
 		m.stopBusy = false
 		m.stopErr = ""
 		return m, nil
@@ -131,9 +182,8 @@ func (m *appModel) renderTasksView() string {
 	if _, ok := m.activeAccount(); !ok {
 		panel := stylePanelFocused.Width(m.width - 2).Height(h - 2)
 		return panel.Render(renderEmptyState(
-			"✦",
 			"请先登录学习通账号",
-			"按 a 或 Enter 打开登录窗口，登录后即可查看任务与日志",
+			"切换到账号页完成登录后即可查看任务与日志",
 			m.width-6,
 			h-4,
 		))
@@ -142,9 +192,8 @@ func (m *appModel) renderTasksView() string {
 	if m.tasksErr != "" && len(m.tasks) == 0 {
 		panel := stylePanelFocused.Width(m.width - 2).Height(h - 2)
 		return panel.Render(renderEmptyState(
-			"✗",
 			"读取任务列表失败",
-			m.tasksErr+"（按 r 重试）",
+			m.tasksErr,
 			m.width-6,
 			h-4,
 		))
@@ -153,16 +202,15 @@ func (m *appModel) renderTasksView() string {
 	if len(m.tasks) == 0 {
 		panel := stylePanelFocused.Width(m.width - 2).Height(h - 2)
 		return panel.Render(renderEmptyState(
-			"○",
 			"暂无任务",
-			"按 2 前往「课程」页选择课程并启动任务",
+			"前往课程页勾选课程后即可启动任务",
 			m.width-6,
 			h-4,
 		))
 	}
 
 	if m.isWide() {
-		leftW := (m.width * 48) / 100
+		leftW := (m.width * 46) / 100
 		rightW := m.width - leftW - 1
 		left := m.renderTaskListPanel(leftW, h)
 		right := m.renderTaskLogPanel(rightW, h)
@@ -179,16 +227,15 @@ func (m *appModel) renderTasksView() string {
 }
 
 func (m *appModel) renderTaskListPanel(w, h int) string {
+	focused := !m.taskFocusLogs
 	innerW := max(20, w-4)
 	pageInfo := fmt.Sprintf("第 %d 页", m.tasksPage+1)
-	if m.tasksHasMore {
-		pageInfo += " · ] 下一页"
-	}
-	if m.tasksPage > 0 {
-		pageInfo = "[ 上一页 · " + pageInfo
-	}
 
-	title := stylePanelTitle.Render(fmt.Sprintf("任务列表 (%d)", len(m.tasks)))
+	titleStyle := stylePanelTitle
+	if !focused {
+		titleStyle = stylePanelTitleDim
+	}
+	title := titleStyle.Render(fmt.Sprintf("任务列表 (%d)", len(m.tasks)))
 	rightMeta := styleMuted.Render(pageInfo)
 	gap := max(1, innerW-lipgloss.Width(title)-lipgloss.Width(rightMeta))
 	header := title + strings.Repeat(" ", gap) + rightMeta
@@ -220,8 +267,12 @@ func (m *appModel) renderTaskListPanel(w, h int) string {
 
 		nameAvail := max(8, innerW-2-badgesW-2)
 		namePart := truncateDisplay(courseNames, nameAvail)
+		nameStyled := styleTextStrong.Render(namePart)
+		if selected && focused {
+			nameStyled = styleAccent.Render(namePart)
+		}
 		topGap := max(1, innerW-2-lipgloss.Width(namePart)-badgesW)
-		line1 := styleTextStrong.Render(namePart) + strings.Repeat(" ", topGap) + badges
+		line1 := nameStyled + strings.Repeat(" ", topGap) + badges
 
 		barW := 10
 		if innerW < 44 {
@@ -240,56 +291,69 @@ func (m *appModel) renderTaskListPanel(w, h int) string {
 		}
 
 		lines = append(lines,
-			renderRow(selected, innerW, line1),
-			renderRow(selected, innerW, line2),
+			renderRow(selected, focused, innerW, line1),
+			renderRow(selected, focused, innerW, line2),
 		)
 	}
 
 	panelStyle := stylePanel
-	if !m.taskFocusLogs {
+	if focused {
 		panelStyle = stylePanelFocused
 	}
 	return panelStyle.Width(w - 2).Height(h - 2).Render(strings.Join(lines, "\n"))
 }
 
 func (m *appModel) renderTaskLogPanel(w, h int) string {
+	focused := m.taskFocusLogs
 	innerW := max(20, w-4)
 	r := m.tasks[m.taskCursor]
 	p := m.client.taskManager.ProgressSnapshotWithStored(r.ID, r.Status, r.ProgressSnapshotJSON)
 
-	title := stylePanelTitle.Render("实时进度与日志")
-	focusTag := styleMuted.Render("Enter 聚焦滚动")
-	if m.taskFocusLogs {
-		focusTag = styleBadgePrimary.Render("滚动模式 · Esc 返回")
+	modeLog := styleBadgePrimary.Render("高亮日志")
+	modeJSON := styleBadgeMuted.Render("JSON 快照")
+	if m.taskInspectJSON {
+		modeLog = styleBadgeMuted.Render("高亮日志")
+		modeJSON = styleBadgeViolet.Render("JSON 快照")
 	}
-	gap := max(1, innerW-lipgloss.Width(title)-lipgloss.Width(focusTag))
-	header := title + strings.Repeat(" ", gap) + focusTag
+	leftHeader := modeLog + " " + modeJSON
+
+	rightHeader := ""
+	if !m.taskInspectJSON {
+		if m.taskAutoFollow {
+			rightHeader = styleBadgeSuccess.Render("FOLLOW")
+		} else {
+			rightHeader = styleBadgeWarn.Render("PAUSED")
+		}
+	}
+	gap := max(1, innerW-lipgloss.Width(leftHeader)-lipgloss.Width(rightHeader))
+	header := leftHeader + strings.Repeat(" ", gap) + rightHeader
 
 	summaryLine := fmt.Sprintf(
-		"%s  %s  进度 %d/%d (%s)  失败 %d",
+		"%s  %s  进度 %s (%s)  失败 %s",
 		kindBadge(r.TaskKind),
 		statusBadge(r.Status),
-		p.CompletedUnits,
-		p.TotalUnits,
+		styleAccent.Render(fmt.Sprintf("%d/%d", p.CompletedUnits, p.TotalUnits)),
 		formatPercent(p.CompletedUnits, p.TotalUnits),
-		p.FailedUnits,
+		styleTextStrong.Render(fmt.Sprintf("%d", p.FailedUnits)),
 	)
 
-	liveMsg := clean(strings.TrimSpace(strings.Join([]string{p.CurrentCourse, p.CurrentChapter, p.Message}, " · ")))
+	liveMsg := clean(strings.TrimSpace(strings.Join([]string{p.CurrentCourse, p.CurrentChapter, p.Message}, " ")))
 	if liveMsg == "" {
-		liveMsg = "等待任务上报进度…"
+		liveMsg = "等待任务上报进度"
 	}
 	if r.ErrorMessage != "" {
-		liveMsg = styleDanger.Render("错误: " + truncateDisplay(r.ErrorMessage, innerW-6))
+		liveMsg = styleDanger.Render("错误 " + truncateDisplay(r.ErrorMessage, innerW-6))
 	} else {
 		liveMsg = styleMuted.Render(truncateDisplay(liveMsg, innerW))
 	}
 
 	logBody := m.taskLogView.View()
-	if m.taskLogErr != "" {
-		logBody = styleDanger.Render("✗ " + m.taskLogErr)
-	} else if len(m.taskLogLines) == 0 {
-		logBody = styleMuted.Render("暂无日志输出")
+	if !m.taskInspectJSON {
+		if m.taskLogErr != "" {
+			logBody = styleDanger.Render(m.taskLogErr)
+		} else if len(m.taskLogLines) == 0 {
+			logBody = styleMuted.Render("暂无日志输出")
+		}
 	}
 
 	content := lipgloss.JoinVertical(
@@ -303,36 +367,10 @@ func (m *appModel) renderTaskLogPanel(w, h int) string {
 	)
 
 	panelStyle := stylePanel
-	if m.taskFocusLogs {
+	if focused {
 		panelStyle = stylePanelFocused
 	}
 	return panelStyle.Width(w - 2).Height(h - 2).Render(content)
-}
-
-func (m *appModel) formatTaskLogs(lines []string) string {
-	if len(lines) == 0 {
-		return ""
-	}
-	w := max(20, m.taskLogView.Width)
-	out := make([]string, 0, len(lines))
-	for _, raw := range lines {
-		line := clean(raw)
-		if strings.TrimSpace(line) == "" {
-			continue
-		}
-		lower := strings.ToLower(line)
-		switch {
-		case strings.Contains(line, "失败") || strings.Contains(line, "错误") || strings.Contains(lower, "error") || strings.Contains(lower, "fail"):
-			out = append(out, styleDanger.Render(truncateDisplay(line, w)))
-		case strings.Contains(line, "完成") || strings.Contains(line, "成功") || strings.Contains(lower, "success"):
-			out = append(out, styleSuccess.Render(truncateDisplay(line, w)))
-		case strings.Contains(line, "警告") || strings.Contains(lower, "warn"):
-			out = append(out, styleWarning.Render(truncateDisplay(line, w)))
-		default:
-			out = append(out, styleText.Render(truncateDisplay(line, w)))
-		}
-	}
-	return strings.Join(out, "\n")
 }
 
 func (m *appModel) updateStopTaskModal(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
@@ -343,37 +381,64 @@ func (m *appModel) updateStopTaskModal(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	if m.stopBusy {
 		return m, nil
 	}
-	if msg.String() == "y" || msg.String() == "Y" || msg.String() == "enter" {
-		m.stopBusy = true
-		m.stopErr = ""
-		id := m.stopTargetID
-		return m, func() tea.Msg {
-			err := m.client.taskManager.StopTask(id)
-			return taskStoppedMsg{taskID: id, err: err}
+	switch msg.String() {
+	case "left", "h":
+		m.stopConfirmBtn = 0
+		return m, nil
+	case "right", "l":
+		m.stopConfirmBtn = 1
+		return m, nil
+	case "tab":
+		m.stopConfirmBtn = 1 - m.stopConfirmBtn
+		return m, nil
+	case "y", "Y":
+		return m.submitStopTask()
+	case "enter", " ":
+		if m.stopConfirmBtn == 1 {
+			m.modal = modalNone
+			return m, nil
 		}
+		return m.submitStopTask()
 	}
 	return m, nil
 }
 
+func (m *appModel) submitStopTask() (tea.Model, tea.Cmd) {
+	m.stopBusy = true
+	m.stopErr = ""
+	id := m.stopTargetID
+	return m, func() tea.Msg {
+		err := m.client.taskManager.StopTask(id)
+		return taskStoppedMsg{taskID: id, err: err}
+	}
+}
+
 func (m *appModel) renderStopTaskModal() string {
-	boxW := min(max(44, m.width-20), 56)
+	boxW := min(max(46, m.width-20), 58)
 	innerW := boxW - 6
+
+	stopBtn := styleBtnDangerActive.Render(" 确认停止 ")
+	cancelBtn := styleBtnInactive.Render(" 取消 ")
+	if m.stopConfirmBtn == 1 {
+		stopBtn = styleBtnInactive.Render(" 确认停止 ")
+		cancelBtn = styleBtnActive.Render(" 取消 ")
+	}
 
 	var lines []string
 	lines = append(lines,
-		styleWarning.Render("⚠ 停止任务"),
+		styleDanger.Render("停止任务"),
 		styleHeaderRule.Render(strings.Repeat("─", innerW)),
 		"",
 		styleText.Render("确定要停止以下任务吗？"),
 		styleTextStrong.Render(truncateDisplay(m.stopTargetTitle, innerW)),
 		"",
-		"  "+keyHint("Enter / y", "确认停止")+"   "+keyHint("Esc / n", "取消"),
+		"  "+stopBtn+"   "+cancelBtn,
 	)
 	if m.stopBusy {
-		lines = append(lines, "", m.spinner.View()+" "+styleWarning.Render("正在停止任务…"))
+		lines = append(lines, "", m.spinner.View()+" "+styleWarning.Render("正在停止任务"))
 	}
 	if m.stopErr != "" {
-		lines = append(lines, "", styleDanger.Render("✗ "+truncateDisplay(m.stopErr, innerW-2)))
+		lines = append(lines, "", styleDanger.Render(truncateDisplay(m.stopErr, innerW-2)))
 	}
 	return styleModalDanger.Width(boxW).Render(strings.Join(lines, "\n"))
 }

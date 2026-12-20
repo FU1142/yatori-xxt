@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"os"
+	"strings"
 
 	"github.com/yatori-dev/yatori-xxt/internal/config"
 	"github.com/yatori-dev/yatori-xxt/internal/storage"
@@ -13,17 +15,35 @@ import (
 	"gorm.io/gorm/logger"
 )
 
-func Run(ctx context.Context, input io.Reader, output, diagnostics io.Writer) (result error) {
-	cfg, err := config.LoadAppConfig()
-	if err != nil {
-		return fmt.Errorf("读取配置失败: %w", err)
+const databasePath = "yatori.db"
+
+func defaultRuntimeConfig() config.AppConfig {
+	retry := 1
+	return config.AppConfig{
+		App:  config.AppInfoConfig{Version: "local"},
+		Task: config.TaskConfig{WorkerCount: config.DefaultWorkerCount},
+		QuestionBank: config.QuestionBankConfig{
+			TimeoutSeconds: 30,
+			RetryCount:     &retry,
+		},
 	}
-	databaseLock, err := storage.AcquireDatabaseLock(cfg.Database.Path)
+}
+
+func Run(ctx context.Context, input io.Reader, output, diagnostics io.Writer) (result error) {
+	cfg := defaultRuntimeConfig()
+	if strings.TrimSpace(os.Getenv("YATORI_CONFIG")) != "" {
+		loaded, err := config.LoadAppConfig()
+		if err != nil {
+			return fmt.Errorf("读取配置失败: %w", err)
+		}
+		cfg = loaded
+	}
+	databaseLock, err := storage.AcquireDatabaseLock(databasePath)
 	if err != nil {
 		return err
 	}
 	defer func() { result = errors.Join(result, databaseLock.Close()) }()
-	db, err := storage.SqliteInit(cfg.Database.Path)
+	db, err := storage.SqliteInit(databasePath)
 	if err != nil {
 		return fmt.Errorf("打开本地数据库失败: %w", err)
 	}
@@ -39,14 +59,14 @@ func Run(ctx context.Context, input io.Reader, output, diagnostics io.Writer) (r
 	if err != nil {
 		return err
 	}
+	if err := app.loadSQLiteSettings(); err != nil {
+		return fmt.Errorf("读取本地设置失败: %w", err)
+	}
 	ctx, cancel := context.WithCancel(ctx)
 	defer func() {
 		cancel()
 		app.taskManager.PrepareRestart(0)
 	}()
-	if err := app.configStore.Watch(ctx); err != nil {
-		return fmt.Errorf("监听配置失败: %w", err)
-	}
 	app.taskManager.RecoverRunningTasks()
 	return app.runMenu(ctx, input, output)
 }

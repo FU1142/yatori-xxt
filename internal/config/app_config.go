@@ -16,10 +16,8 @@ const appConfigEnv = "YATORI_CONFIG"
 type AppConfig struct {
 	App          AppInfoConfig      `mapstructure:"app"`
 	Task         TaskConfig         `mapstructure:"task"`
-	Database     DatabaseConfig     `mapstructure:"database"`
 	AI           AIConfig           `mapstructure:"ai"`
 	QuestionBank QuestionBankConfig `mapstructure:"question_bank"`
-	Log          LogConfig          `mapstructure:"log"`
 }
 
 type TaskConfig struct {
@@ -56,14 +54,6 @@ func (provider AIProviderConfig) EffectiveRetryCount() int {
 
 type AppInfoConfig struct {
 	Version string `mapstructure:"version"`
-}
-
-type DatabaseConfig struct {
-	Path string `mapstructure:"path"`
-}
-
-type LogConfig struct {
-	TaskDir string `mapstructure:"task_dir"`
 }
 
 func LoadAppConfig() (AppConfig, error) {
@@ -104,23 +94,19 @@ func setAppDefaults(v *viper.Viper) {
 	defaults := defaultAppConfig()
 	v.SetDefault("app.version", defaults.App.Version)
 	v.SetDefault("task.worker_count", defaults.Task.WorkerCount)
-	v.SetDefault("database.path", defaults.Database.Path)
 	v.SetDefault("ai.providers", defaults.AI.Providers)
 	v.SetDefault("question_bank.endpoints", defaults.QuestionBank.Endpoints)
 	v.SetDefault("question_bank.api_key", defaults.QuestionBank.APIKey)
 	v.SetDefault("question_bank.timeout_seconds", defaults.QuestionBank.TimeoutSeconds)
 	v.SetDefault("question_bank.retry_count", defaults.QuestionBank.EffectiveRetryCount())
-	v.SetDefault("log.task_dir", defaults.Log.TaskDir)
 }
 
 func defaultAppConfig() AppConfig {
 	return AppConfig{
 		App:          AppInfoConfig{Version: "dev"},
 		Task:         TaskConfig{WorkerCount: DefaultWorkerCount},
-		Database:     DatabaseConfig{Path: "yatori.db"},
 		AI:           AIConfig{Providers: []AIProviderConfig{}},
 		QuestionBank: defaultQuestionBankConfig(),
-		Log:          LogConfig{TaskDir: "assets/log/tasks"},
 	}
 }
 
@@ -147,7 +133,6 @@ func normalizeAppConfig(cfg *AppConfig) {
 	if cfg.Task.WorkerCount == 0 {
 		cfg.Task.WorkerCount = DefaultWorkerCount
 	}
-	cfg.Database.Path = strings.TrimSpace(cfg.Database.Path)
 	normalizeQuestionBankConfig(&cfg.QuestionBank)
 	for i := range cfg.AI.Providers {
 		provider := &cfg.AI.Providers[i]
@@ -163,15 +148,8 @@ func normalizeAppConfig(cfg *AppConfig) {
 			provider.RetryCount = &retries
 		}
 	}
-	cfg.Log.TaskDir = strings.TrimSpace(cfg.Log.TaskDir)
 	if cfg.App.Version == "" {
 		cfg.App.Version = defaults.App.Version
-	}
-	if cfg.Database.Path == "" {
-		cfg.Database.Path = defaults.Database.Path
-	}
-	if cfg.Log.TaskDir == "" {
-		cfg.Log.TaskDir = defaults.Log.TaskDir
 	}
 }
 
@@ -219,11 +197,6 @@ version = %q
 # 默认 worker 并发数（可按任务显式覆盖）
 worker_count = %d
 
-# SQLite 数据库配置
-[database]
-# 数据库文件路径。相对路径会基于项目启动目录。
-path = %q
-
 # 外部 AI。题库未配置或查询失败时调用，失败后回退学习通 AI。
 [ai]
 providers = []
@@ -236,15 +209,8 @@ timeout_seconds = 30
 # 首次请求之后的额外尝试次数；超时重试可能重复消耗查询额度。
 retry_count = 1
 
-# 任务日志配置
-[log]
-# 每个任务会写入一个独立日志文件，文件名为任务 ID。
-task_dir = %q
-
 `,
 		defaults.App.Version,
 		defaults.Task.WorkerCount,
-		defaults.Database.Path,
-		defaults.Log.TaskDir,
 	)
 }

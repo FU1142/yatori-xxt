@@ -157,9 +157,6 @@ func (q *QRLogin) initialize(ctx context.Context) error {
 	values = contentURL.Query()
 	values.Set("uuid", q.uuid)
 	values.Set("enc", q.enc)
-	values.Set("xxtrefer", "")
-	values.Set("clientid", "")
-	values.Set("mobiletip", "")
 	contentURL.RawQuery = values.Encode()
 	q.content = contentURL.String()
 	return nil

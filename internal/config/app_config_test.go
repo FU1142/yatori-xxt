@@ -190,12 +190,6 @@ func TestLoadAppConfigLoadsValues(t *testing.T) {
 	writeConfig(t, configPath, `
 [app]
 version = "  2026.07.07  "
-
-[database]
-path = "yatori.db"
-
-[log]
-task_dir = "assets/log/tasks"
 `)
 
 	cfg, err := loadAppConfigFile(configPath)
@@ -204,9 +198,6 @@ task_dir = "assets/log/tasks"
 	}
 	if cfg.App.Version != "2026.07.07" {
 		t.Fatalf("app version = %q, want trimmed value", cfg.App.Version)
-	}
-	if cfg.Database.Path != "yatori.db" {
-		t.Fatalf("database path = %q, want yatori.db", cfg.Database.Path)
 	}
 }
 
@@ -241,18 +232,15 @@ func TestLoadAppConfigEnvironmentPathMustExist(t *testing.T) {
 func TestLoadAppConfigNormalizesBlankValues(t *testing.T) {
 	configPath := tempConfigPath(t)
 	writeConfig(t, configPath, `
-[database]
-path = "  "
-
-[log]
-task_dir = "  "
+[app]
+version = "  "
 `)
 
 	cfg, err := loadAppConfigFile(configPath)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cfg.Database.Path != "yatori.db" || cfg.Log.TaskDir != "assets/log/tasks" {
+	if cfg.App.Version != "dev" {
 		t.Fatalf("blank values were not normalized: %#v", cfg)
 	}
 }
@@ -272,9 +260,6 @@ func TestAppConfigStoreReloadOnlyAppliesRuntimeFields(t *testing.T) {
 [app]
 version = "old-version"
 
-[database]
-path = "old.db"
-
 [[ai.providers]]
 enabled = true
 name = "old"
@@ -288,9 +273,6 @@ retry_count = 2
 api_key = "old-bank-key"
 timeout_seconds = 30
 retry_count = 0
-
-[log]
-task_dir = "old-tasks"
 `)
 	initial, err := loadAppConfigFile(configPath)
 	if err != nil {
@@ -301,9 +283,6 @@ task_dir = "old-tasks"
 	writeConfig(t, configPath, `
 [app]
 version = "new-version"
-
-[database]
-path = "new.db"
 
 [[ai.providers]]
 enabled = true
@@ -318,23 +297,14 @@ retry_count = 1
 api_key = "new-bank-key"
 timeout_seconds = 45
 retry_count = 2
-
-[log]
-task_dir = "new-tasks"
 `)
 	if err := store.Reload(); err != nil {
 		t.Fatalf("reload config: %v", err)
 	}
 
 	got := store.Current()
-	if got.Database.Path != "old.db" {
-		t.Fatalf("startup fields changed: %#v", got)
-	}
 	if got.App.Version != "new-version" {
 		t.Fatalf("app version = %q, want reloaded value", got.App.Version)
-	}
-	if got.Log.TaskDir != "old-tasks" {
-		t.Fatalf("log fields changed: %#v", got.Log)
 	}
 	if len(got.AI.Providers) != 1 || got.AI.Providers[0].Name != "new" || got.AI.Providers[0].EffectiveRetryCount() != 1 {
 		t.Fatalf("AI providers = %#v, want reloaded value", got.AI.Providers)
@@ -348,8 +318,6 @@ func TestAppConfigStorePersistWritesReloadableTOML(t *testing.T) {
 	path := tempConfigPath(t)
 	cfg := defaultAppConfig()
 	store := newAppConfigStoreWithPath(cfg, path)
-	originalPath := cfg.Database.Path
-	cfg.Database.Path = "new.db"
 	retries := 0
 	cfg.AI.Providers = []AIProviderConfig{{Enabled: true, Name: "primary", BaseURL: "https://example.com/v1", APIKey: "key", Model: "model", TimeoutSeconds: 60, RetryCount: &retries}}
 	bankRetries := 0
@@ -367,14 +335,8 @@ func TestAppConfigStorePersistWritesReloadableTOML(t *testing.T) {
 	if loaded.QuestionBank.APIKey != "bank-key" || loaded.QuestionBank.TimeoutSeconds != 45 || loaded.QuestionBank.EffectiveRetryCount() != 0 {
 		t.Fatalf("question bank config not persisted: %#v", loaded.QuestionBank)
 	}
-	if loaded.Database.Path != "new.db" || store.Current().Database.Path != originalPath {
-		t.Fatal("saved and running configuration do not respect reloadable fields")
-	}
 	if err := store.Reload(); err != nil {
 		t.Fatal(err)
-	}
-	if store.Current().Database.Path != originalPath {
-		t.Fatal("watcher reload applied startup configuration")
 	}
 }
 

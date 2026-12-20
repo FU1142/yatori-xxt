@@ -5,41 +5,47 @@ import (
 	"strings"
 	"unicode"
 
+	"github.com/charmbracelet/bubbles/progress"
 	"github.com/charmbracelet/lipgloss"
 	"github.com/mattn/go-runewidth"
 )
 
 var (
-	colorPrimary   = lipgloss.AdaptiveColor{Light: "#5B4FCF", Dark: "#8B7CF6"}
-	colorPrimaryBg = lipgloss.AdaptiveColor{Light: "#EAE7FF", Dark: "#272347"}
-	colorSecondary = lipgloss.AdaptiveColor{Light: "#0284C7", Dark: "#38BDF8"}
-	colorSuccess   = lipgloss.AdaptiveColor{Light: "#059669", Dark: "#34D399"}
-	colorSuccessBg = lipgloss.AdaptiveColor{Light: "#DCFCE7", Dark: "#0E2E24"}
-	colorWarning   = lipgloss.AdaptiveColor{Light: "#D97706", Dark: "#FBBF24"}
-	colorWarningBg = lipgloss.AdaptiveColor{Light: "#FEF3C7", Dark: "#33260F"}
-	colorDanger    = lipgloss.AdaptiveColor{Light: "#DC2626", Dark: "#F87171"}
-	colorDangerBg  = lipgloss.AdaptiveColor{Light: "#FEE2E2", Dark: "#3B171D"}
+	colorPrimary   = lipgloss.AdaptiveColor{Light: "#4F46E5", Dark: "#89B4FA"}
+	colorPrimaryBg = lipgloss.AdaptiveColor{Light: "#E8E5FF", Dark: "#262D47"}
+	colorAccent    = lipgloss.AdaptiveColor{Light: "#7C3AED", Dark: "#CBA6F7"}
+	colorSecondary = lipgloss.AdaptiveColor{Light: "#0284C7", Dark: "#74C7EC"}
+	colorSuccess   = lipgloss.AdaptiveColor{Light: "#059669", Dark: "#A6E3A1"}
+	colorSuccessBg = lipgloss.AdaptiveColor{Light: "#DCFCE7", Dark: "#163026"}
+	colorWarning   = lipgloss.AdaptiveColor{Light: "#D97706", Dark: "#FAB387"}
+	colorWarningBg = lipgloss.AdaptiveColor{Light: "#FEF3C7", Dark: "#362617"}
+	colorDanger    = lipgloss.AdaptiveColor{Light: "#DC2626", Dark: "#F38BA8"}
+	colorDangerBg  = lipgloss.AdaptiveColor{Light: "#FEE2E2", Dark: "#3B1B24"}
 
-	colorText       = lipgloss.AdaptiveColor{Light: "#1E293B", Dark: "#E2E8F0"}
-	colorTextStrong = lipgloss.AdaptiveColor{Light: "#0F172A", Dark: "#F8FAFC"}
-	colorMuted      = lipgloss.AdaptiveColor{Light: "#64748B", Dark: "#94A3B8"}
-	colorSubtle     = lipgloss.AdaptiveColor{Light: "#94A3B8", Dark: "#475569"}
-	colorBorder     = lipgloss.AdaptiveColor{Light: "#CBD5E1", Dark: "#334155"}
-	colorSurface    = lipgloss.AdaptiveColor{Light: "#F1F5F9", Dark: "#1E293B"}
+	colorText       = lipgloss.AdaptiveColor{Light: "#1E293B", Dark: "#CDD6F4"}
+	colorTextStrong = lipgloss.AdaptiveColor{Light: "#0F172A", Dark: "#F5F7FF"}
+	colorMuted      = lipgloss.AdaptiveColor{Light: "#64748B", Dark: "#9399B2"}
+	colorSubtle     = lipgloss.AdaptiveColor{Light: "#94A3B8", Dark: "#585B70"}
+	colorBorder     = lipgloss.AdaptiveColor{Light: "#CBD5E1", Dark: "#3B3F56"}
+	colorSurface    = lipgloss.AdaptiveColor{Light: "#F1F5F9", Dark: "#1E2030"}
+	colorSurfaceHi  = lipgloss.AdaptiveColor{Light: "#E2E8F0", Dark: "#2A2E45"}
 	colorWhite      = lipgloss.Color("#FFFFFF")
+	colorDarkText   = lipgloss.Color("#11111B")
 )
 
 var (
-	styleBrandBadge = lipgloss.NewStyle().
-			Bold(true).
-			Foreground(colorWhite).
-			Background(colorPrimary).
-			Padding(0, 1)
+	synGutter = lipgloss.NewStyle().Foreground(colorSubtle)
+	synKey    = lipgloss.NewStyle().Foreground(colorSecondary)
+	synString = lipgloss.NewStyle().Foreground(colorSuccess)
+	synNumber = lipgloss.NewStyle().Foreground(colorWarning)
+	synBool   = lipgloss.NewStyle().Foreground(colorAccent).Bold(true)
+	synPunct  = lipgloss.NewStyle().Foreground(colorMuted)
+	synSecret = lipgloss.NewStyle().Foreground(colorWarning).Italic(true)
+	synTime   = lipgloss.NewStyle().Foreground(colorSubtle)
+	synTag    = lipgloss.NewStyle().Foreground(colorAccent)
+)
 
-	styleBrandSub = lipgloss.NewStyle().
-			Foreground(colorMuted).
-			PaddingLeft(1)
-
+var (
 	styleAccountPillActive = lipgloss.NewStyle().
 				Foreground(colorSuccess).
 				Background(colorSuccessBg).
@@ -53,13 +59,13 @@ var (
 
 	styleRunningPill = lipgloss.NewStyle().
 				Foreground(colorSecondary).
-				Background(colorSurface).
+				Background(colorSurfaceHi).
 				Bold(true).
 				Padding(0, 1)
 
 	styleTabActive = lipgloss.NewStyle().
 			Bold(true).
-			Foreground(colorWhite).
+			Foreground(colorDarkText).
 			Background(colorPrimary).
 			Padding(0, 2)
 
@@ -85,9 +91,13 @@ var (
 			Bold(true).
 			Foreground(colorPrimary)
 
+	stylePanelTitleDim = lipgloss.NewStyle().
+				Bold(true).
+				Foreground(colorMuted)
+
 	styleSectionTitle = lipgloss.NewStyle().
 				Bold(true).
-				Foreground(colorSecondary)
+				Foreground(colorAccent)
 
 	styleText       = lipgloss.NewStyle().Foreground(colorText)
 	styleTextStrong = lipgloss.NewStyle().Bold(true).Foreground(colorTextStrong)
@@ -98,15 +108,8 @@ var (
 	styleWarning    = lipgloss.NewStyle().Bold(true).Foreground(colorWarning)
 	styleDanger     = lipgloss.NewStyle().Bold(true).Foreground(colorDanger)
 
-	styleRowSelected = lipgloss.NewStyle().
-				Background(colorPrimaryBg).
-				Foreground(colorTextStrong).
-				Bold(true)
-
-	styleCursorBar = lipgloss.NewStyle().
-			Foreground(colorPrimary).
-			Background(colorPrimaryBg).
-			Bold(true)
+	styleCursorActive   = lipgloss.NewStyle().Foreground(colorPrimary).Bold(true)
+	styleCursorInactive = lipgloss.NewStyle().Foreground(colorSubtle)
 
 	styleCheckboxOn  = lipgloss.NewStyle().Foreground(colorSuccess).Bold(true)
 	styleCheckboxOff = lipgloss.NewStyle().Foreground(colorSubtle)
@@ -119,7 +122,7 @@ var (
 
 	styleBadgeInfo = lipgloss.NewStyle().
 			Foreground(colorSecondary).
-			Background(colorSurface).
+			Background(colorSurfaceHi).
 			Bold(true).
 			Padding(0, 1)
 
@@ -141,10 +144,33 @@ var (
 			Padding(0, 1)
 
 	styleBadgePrimary = lipgloss.NewStyle().
-				Foreground(colorWhite).
+				Foreground(colorDarkText).
 				Background(colorPrimary).
 				Bold(true).
 				Padding(0, 1)
+
+	styleBadgeViolet = lipgloss.NewStyle().
+				Foreground(colorDarkText).
+				Background(colorAccent).
+				Bold(true).
+				Padding(0, 1)
+
+	styleBtnActive = lipgloss.NewStyle().
+			Bold(true).
+			Foreground(colorDarkText).
+			Background(colorPrimary).
+			Padding(0, 2)
+
+	styleBtnDangerActive = lipgloss.NewStyle().
+				Bold(true).
+				Foreground(colorWhite).
+				Background(colorDanger).
+				Padding(0, 2)
+
+	styleBtnInactive = lipgloss.NewStyle().
+				Foreground(colorMuted).
+				Background(colorSurfaceHi).
+				Padding(0, 2)
 
 	styleModalBox = lipgloss.NewStyle().
 			Border(lipgloss.RoundedBorder()).
@@ -189,7 +215,7 @@ var (
 
 	styleToastInfo = lipgloss.NewStyle().
 			Foreground(colorSecondary).
-			Background(colorSurface).
+			Background(colorSurfaceHi).
 			Bold(true).
 			Padding(0, 1)
 )
@@ -212,9 +238,9 @@ func truncateDisplay(s string, maxWidth int) string {
 		return s
 	}
 	if maxWidth == 1 {
-		return "…"
+		return "."
 	}
-	return runewidth.Truncate(s, maxWidth, "…")
+	return runewidth.Truncate(s, maxWidth, "...")
 }
 
 func padRight(s string, targetWidth int) string {
@@ -239,18 +265,21 @@ func renderProgressBar(done, total, width int) string {
 			ratio = 1
 		}
 	}
-	filled := int(ratio*float64(width) + 0.5)
-	if filled > width {
-		filled = width
-	}
-	empty := width - filled
-	fillColor := colorSecondary
+	var bar progress.Model
 	if total > 0 && done >= total {
-		fillColor = colorSuccess
+		bar = progress.New(
+			progress.WithGradient("#34D399", "#A6E3A1"),
+			progress.WithoutPercentage(),
+		)
+	} else {
+		bar = progress.New(
+			progress.WithGradient("#7C3AED", "#74C7EC"),
+			progress.WithoutPercentage(),
+		)
 	}
-	barFilled := lipgloss.NewStyle().Foreground(fillColor).Render(strings.Repeat("━", filled))
-	barEmpty := lipgloss.NewStyle().Foreground(colorBorder).Render(strings.Repeat("─", empty))
-	return barFilled + barEmpty
+	bar.Width = width
+	bar.EmptyColor = "#3B3F56"
+	return bar.ViewAs(ratio)
 }
 
 func statusBadge(status string) string {
@@ -260,15 +289,15 @@ func statusBadge(status string) string {
 	}
 	switch status {
 	case "running":
-		return styleBadgeInfo.Render("● " + label)
+		return styleBadgeInfo.Render(label)
 	case "success":
-		return styleBadgeSuccess.Render("✓ " + label)
+		return styleBadgeSuccess.Render(label)
 	case "failed":
-		return styleBadgeDanger.Render("✗ " + label)
+		return styleBadgeDanger.Render(label)
 	case "pending", "stopping":
-		return styleBadgeWarn.Render("◐ " + label)
+		return styleBadgeWarn.Render(label)
 	default:
-		return styleBadgeMuted.Render("○ " + label)
+		return styleBadgeMuted.Render(label)
 	}
 }
 
@@ -314,25 +343,25 @@ func formatKeyBar(hints []string, maxWidth int) string {
 	return strings.Join(out, "  ")
 }
 
-func renderEmptyState(icon, title, subtitle string, width, height int) string {
+func renderEmptyState(title, subtitle string, width, height int) string {
 	body := lipgloss.JoinVertical(
 		lipgloss.Center,
-		styleAccent.Render(icon),
-		"",
 		styleTextStrong.Render(title),
+		"",
 		styleMuted.Render(subtitle),
 	)
-	return lipgloss.Place(width, height, lipgloss.Center, lipgloss.Center, body)
+	return lipgloss.Place(max(10, width), max(5, height), lipgloss.Center, lipgloss.Center, body)
 }
 
-func renderRow(selected bool, width int, content string) string {
+func renderRow(selected, focused bool, width int, content string) string {
 	if width < 6 {
 		width = 6
 	}
 	if selected {
-		prefix := styleCursorBar.Render("▍ ")
-		inner := padRight(content, width-2)
-		return prefix + styleRowSelected.Width(width-2).Render(inner)
+		if focused {
+			return styleCursorActive.Render("> ") + padRight(content, width-2)
+		}
+		return styleCursorInactive.Render("| ") + padRight(content, width-2)
 	}
 	return "  " + padRight(content, width-2)
 }

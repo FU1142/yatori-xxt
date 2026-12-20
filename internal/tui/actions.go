@@ -1,14 +1,10 @@
 package tui
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
-	"os"
-	"path/filepath"
 	"strings"
 
 	"github.com/yatori-dev/yatori-xxt/internal/task"
@@ -217,43 +213,8 @@ func (l *client) createTask(account model.AccountPO, classIDs []string, kind str
 }
 
 func (l *client) taskLogs(id string) ([]string, error) {
-	if filepath.Base(id) != id || strings.ContainsAny(id, `/\\`) {
+	if strings.TrimSpace(id) == "" {
 		return nil, errors.New("任务 ID 无效")
 	}
-	file, err := os.Open(filepath.Join(l.configStore.Current().Log.TaskDir, id+".log"))
-	if errors.Is(err, os.ErrNotExist) {
-		return []string{}, nil
-	}
-	if err != nil {
-		return nil, fmt.Errorf("读取任务日志失败: %w", err)
-	}
-	defer file.Close()
-	info, err := file.Stat()
-	if err != nil {
-		return nil, fmt.Errorf("读取任务日志失败: %w", err)
-	}
-	const maxBytes int64 = 256 * 1024
-	offset := max(int64(0), info.Size()-maxBytes)
-	if _, err := file.Seek(offset, io.SeekStart); err != nil {
-		return nil, fmt.Errorf("读取任务日志失败: %w", err)
-	}
-	data, err := io.ReadAll(io.LimitReader(file, maxBytes))
-	if err != nil {
-		return nil, fmt.Errorf("读取任务日志失败: %w", err)
-	}
-	if offset > 0 {
-		if index := bytes.IndexByte(data, '\n'); index >= 0 {
-			data = data[index+1:]
-		} else {
-			data = nil
-		}
-	}
-	lines := strings.Split(strings.TrimSuffix(string(data), "\n"), "\n")
-	if len(data) == 0 {
-		lines = []string{}
-	}
-	if len(lines) > 200 {
-		lines = lines[len(lines)-200:]
-	}
-	return lines, nil
+	return l.logHub.Lines(id), nil
 }

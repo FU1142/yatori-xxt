@@ -111,7 +111,7 @@ func TestFinishKeepsCourseNamesWithoutRuntimeHandle(t *testing.T) {
 	if err := db.Create(&task).Error; err != nil {
 		t.Fatalf("create task: %v", err)
 	}
-	manager := NewManager(db, NewLogHub(t.TempDir(), 10))
+	manager := NewManager(db, NewLogHub(10))
 	manager.handles[task.ID] = &TaskHandle{courses: taskCourseSelection{names: map[string]string{
 		"class-1": "大学物理",
 	}}}
@@ -132,7 +132,7 @@ func TestFinishKeepsCourseNamesWithoutRuntimeHandle(t *testing.T) {
 	if err := db.First(&task, "id = ?", task.ID).Error; err != nil {
 		t.Fatalf("reload task: %v", err)
 	}
-	restarted := NewManager(db, NewLogHub(t.TempDir(), 10))
+	restarted := NewManager(db, NewLogHub(10))
 	if got := restarted.TaskCourseNames(task); len(got) != 2 || got[0] != "大学物理" || got[1] != "大学英语" {
 		t.Fatalf("courses from persisted snapshot = %#v", got)
 	}
@@ -153,7 +153,7 @@ func TestFinishDeletesStoppedTaskAndCompletions(t *testing.T) {
 	if err := db.Create(&model.TaskPointCompletionPO{TaskID: task.ID, PointHash: "point-1"}).Error; err != nil {
 		t.Fatalf("create task completion: %v", err)
 	}
-	manager := NewManager(db, NewLogHub(t.TempDir(), 10))
+	manager := NewManager(db, NewLogHub(10))
 	manager.Progress().Update(task.ID, activity.ProgressUpdate{TotalUnits: 4, CompletedUnits: 2})
 
 	if err := manager.finish(task.ID, model.TaskStatusStopped, ""); err != nil {
@@ -180,7 +180,7 @@ func TestFinishReportsStatePersistenceFailure(t *testing.T) {
 	if err := db.Exec(`CREATE TRIGGER reject_task_update BEFORE UPDATE ON tasks BEGIN SELECT RAISE(ABORT, 'forced update failure'); END`).Error; err != nil {
 		t.Fatalf("create trigger: %v", err)
 	}
-	manager := NewManager(db, NewLogHub(t.TempDir(), 10))
+	manager := NewManager(db, NewLogHub(10))
 
 	if err := manager.finish(task.ID, model.TaskStatusSuccess, ""); err == nil {
 		t.Fatal("finish should report state persistence failure")
@@ -203,7 +203,7 @@ func TestStopTaskDoesNotCancelWhenStatePersistenceFails(t *testing.T) {
 	if err := db.Exec(`CREATE TRIGGER reject_task_update BEFORE UPDATE ON tasks BEGIN SELECT RAISE(ABORT, 'forced update failure'); END`).Error; err != nil {
 		t.Fatalf("create trigger: %v", err)
 	}
-	manager := NewManager(db, NewLogHub(t.TempDir(), 10))
+	manager := NewManager(db, NewLogHub(10))
 	ctx, cancel := context.WithCancel(context.Background())
 	manager.handles[task.ID] = &TaskHandle{cancel: cancel}
 
@@ -229,7 +229,7 @@ func TestStopTaskRejectsConcurrentCompletedTask(t *testing.T) {
 	if err := db.Create(&row).Error; err != nil {
 		t.Fatal(err)
 	}
-	manager := NewManager(db, NewLogHub(t.TempDir(), 10))
+	manager := NewManager(db, NewLogHub(10))
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	manager.handles[row.ID] = &TaskHandle{cancel: cancel}

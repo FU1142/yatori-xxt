@@ -50,13 +50,24 @@ func (m *appModel) updateCourseFilter(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 func (m *appModel) updateCourses(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	acc, ok := m.activeAccount()
 	if !ok {
-		if msg.String() == "enter" || msg.String() == "a" {
-			return m, m.openLoginModal(loginPassword)
+		switch msg.String() {
+		case "enter", "a", " ":
+			return m, m.switchTab(tabAccounts)
+		case "left":
+			return m, m.switchTab(tabAccounts)
+		case "right":
+			return m, m.switchTab(tabTasks)
 		}
 		return m, nil
 	}
 
 	if m.coursesLoading {
+		switch msg.String() {
+		case "left":
+			return m, m.switchTab(tabAccounts)
+		case "right":
+			return m, m.switchTab(tabTasks)
+		}
 		return m, nil
 	}
 
@@ -66,6 +77,10 @@ func (m *appModel) updateCourses(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	}
 
 	switch msg.String() {
+	case "left", "h":
+		return m, m.switchTab(tabAccounts)
+	case "right", "l":
+		return m, m.switchTab(tabTasks)
 	case "up", "k":
 		if m.courseCursor > 0 {
 			m.courseCursor--
@@ -159,9 +174,8 @@ func (m *appModel) renderCoursesView() string {
 	if _, ok := m.activeAccount(); !ok {
 		panel := stylePanelFocused.Width(m.width - 2).Height(h - 2)
 		return panel.Render(renderEmptyState(
-			"✦",
 			"请先登录学习通账号",
-			"按 a 或 Enter 打开登录窗口，登录后即可查看课程与启动任务",
+			"切换到账号页完成登录后即可浏览课程",
 			m.width-6,
 			h-4,
 		))
@@ -170,8 +184,7 @@ func (m *appModel) renderCoursesView() string {
 	if m.coursesLoading {
 		panel := stylePanelFocused.Width(m.width - 2).Height(h - 2)
 		return panel.Render(renderEmptyState(
-			m.spinner.View(),
-			"正在同步课程列表…",
+			m.spinner.View()+" 正在同步课程列表",
 			"正在从学习通拉取当前账号的课程数据",
 			m.width-6,
 			h-4,
@@ -181,9 +194,8 @@ func (m *appModel) renderCoursesView() string {
 	if m.coursesErr != "" && len(m.courses) == 0 {
 		panel := stylePanelFocused.Width(m.width - 2).Height(h - 2)
 		return panel.Render(renderEmptyState(
-			"✗",
 			"课程列表加载失败",
-			m.coursesErr+"（按 r 重试）",
+			m.coursesErr,
 			m.width-6,
 			h-4,
 		))
@@ -192,9 +204,8 @@ func (m *appModel) renderCoursesView() string {
 	if len(m.courses) == 0 {
 		panel := stylePanelFocused.Width(m.width - 2).Height(h - 2)
 		return panel.Render(renderEmptyState(
-			"○",
 			"暂无课程",
-			"按 r 刷新课程列表",
+			"可刷新课程列表重试",
 			m.width-6,
 			h-4,
 		))
@@ -216,14 +227,14 @@ func (m *appModel) renderCoursesView() string {
 
 	var rightMeta []string
 	if selectedCount > 0 {
-		rightMeta = append(rightMeta, styleBadgePrimary.Render(fmt.Sprintf("已选 %d 门 · 按 s 启动", selectedCount)))
+		rightMeta = append(rightMeta, styleBadgePrimary.Render(fmt.Sprintf("已勾选 %d 门", selectedCount)))
 	}
 	if m.courseFilterMode {
 		rightMeta = append(rightMeta, styleAccent.Render("/ "+m.courseFilterIn.View()))
 	} else if q := strings.TrimSpace(m.courseFilterIn.Value()); q != "" {
-		rightMeta = append(rightMeta, styleBadgeInfo.Render("筛选: "+truncateDisplay(q, 18)))
+		rightMeta = append(rightMeta, styleBadgeInfo.Render("筛选 "+truncateDisplay(q, 16)))
 	}
-	rightStr := strings.Join(rightMeta, "  ")
+	rightStr := strings.Join(rightMeta, " ")
 	gap := max(1, innerW-lipgloss.Width(title)-lipgloss.Width(rightStr))
 	header := title + strings.Repeat(" ", gap) + rightStr
 
@@ -231,7 +242,7 @@ func (m *appModel) renderCoursesView() string {
 	lines = append(lines, header, styleHeaderRule.Render(strings.Repeat("─", innerW)))
 
 	if len(list) == 0 {
-		lines = append(lines, "", styleMuted.Render("  没有匹配筛选条件的课程，按 / 修改筛选或 Esc 清除"))
+		lines = append(lines, "", styleMuted.Render("  没有匹配筛选条件的课程"))
 	} else {
 		maxRows := max(1, h-5)
 		if m.courseCursor < m.courseScroll {
@@ -245,7 +256,7 @@ func (m *appModel) renderCoursesView() string {
 		}
 		end := min(len(list), m.courseScroll+maxRows)
 
-		barW := 10
+		barW := 12
 		if innerW < 72 {
 			barW = 6
 		}
@@ -257,19 +268,19 @@ func (m *appModel) renderCoursesView() string {
 
 			box := styleCheckboxOff.Render("[ ]")
 			if checked {
-				box = styleCheckboxOn.Render("[✓]")
+				box = styleCheckboxOn.Render("[x]")
 			}
 
 			stateBadge := ""
 			if m.coursesProc[c.Key] != "" {
-				stateBadge = styleBadgeInfo.Render("● 处理中")
+				stateBadge = styleBadgeInfo.Render("处理中")
 			}
 
 			progressStr := fmt.Sprintf("%3d/%-3d", c.JobFinishCount, c.JobCount)
 			bar := renderProgressBar(c.JobFinishCount, c.JobCount, barW)
 			rightBlock := bar + " " + styleMuted.Render(progressStr)
 			if stateBadge != "" {
-				rightBlock = stateBadge + "  " + rightBlock
+				rightBlock = stateBadge + " " + rightBlock
 			}
 			rightW := lipgloss.Width(rightBlock)
 
@@ -284,7 +295,11 @@ func (m *appModel) renderCoursesView() string {
 			}
 
 			namePart := truncateDisplay(c.CourseName, max(8, nameW))
-			leftText := box + " " + styleTextStrong.Render(padRight(namePart, max(8, nameW)))
+			nameStyled := styleTextStrong.Render(padRight(namePart, max(8, nameW)))
+			if selected {
+				nameStyled = styleAccent.Render(padRight(namePart, max(8, nameW)))
+			}
+			leftText := box + " " + nameStyled
 			if teacherW > 0 {
 				teacherPart := truncateDisplay(c.CourseTeacher, teacherW)
 				leftText += "  " + styleMuted.Render(padRight(teacherPart, teacherW))
@@ -292,7 +307,7 @@ func (m *appModel) renderCoursesView() string {
 
 			rowGap := max(1, innerW-2-lipgloss.Width(leftText)-rightW)
 			rowContent := leftText + strings.Repeat(" ", rowGap) + rightBlock
-			lines = append(lines, renderRow(selected, innerW, rowContent))
+			lines = append(lines, renderRow(selected, true, innerW, rowContent))
 		}
 	}
 
@@ -346,23 +361,18 @@ func (m *appModel) renderCourseDetailModal() string {
 
 	title := "课程详情"
 	if m.detailData != nil {
-		title = "课程详情 · " + truncateDisplay(m.detailData.Course.CourseName, innerW-12)
+		title = "课程详情 " + truncateDisplay(m.detailData.Course.CourseName, innerW-10)
 	}
 
 	var lines []string
 	lines = append(lines, stylePanelTitle.Render(title), styleHeaderRule.Render(strings.Repeat("─", innerW)))
 
 	if m.detailLoading {
-		lines = append(lines, "", m.spinner.View()+" "+styleText.Render("正在加载章节、任务点、作业与考试信息…"), "")
+		lines = append(lines, "", m.spinner.View()+" "+styleText.Render("正在加载课程章节与任务点"), "")
 	} else if m.detailErr != "" {
-		lines = append(lines, "", styleDanger.Render("✗ "+m.detailErr), "")
+		lines = append(lines, "", styleDanger.Render(m.detailErr), "")
 	} else if m.detailData != nil {
 		lines = append(lines, m.detailViewport.View())
-		pct := int(m.detailViewport.ScrollPercent() * 100)
-		lines = append(lines,
-			styleHeaderRule.Render(strings.Repeat("─", innerW)),
-			styleMuted.Render(fmt.Sprintf("滚动进度 %d%% · 按 s 启动该课程任务 · 按 Esc 关闭", pct)),
-		)
 	}
 
 	return styleModalBox.Width(modalW).Render(strings.Join(lines, "\n"))
@@ -383,7 +393,7 @@ func (m *appModel) renderCourseDetailBody(d *course.Detail) string {
 
 	if len(d.PartialReasons) > 0 {
 		for _, reason := range d.PartialReasons {
-			lines = append(lines, styleWarning.Render("⚠ "+truncateDisplay(reason, w-2)))
+			lines = append(lines, styleWarning.Render(truncateDisplay(reason, w-2)))
 		}
 		lines = append(lines, "")
 	}
@@ -391,11 +401,11 @@ func (m *appModel) renderCourseDetailBody(d *course.Detail) string {
 	if len(d.Chapters.Knowledge) > 0 {
 		lines = append(lines, styleSectionTitle.Render("章节进度"))
 		for _, ch := range d.Chapters.Knowledge {
-			bar := renderProgressBar(ch.PointFinished, ch.PointTotal, 8)
+			bar := renderProgressBar(ch.PointFinished, ch.PointTotal, 10)
 			label := strings.TrimSpace(clean(ch.Label) + " " + clean(ch.Name))
 			stat := fmt.Sprintf("%d/%d", ch.PointFinished, ch.PointTotal)
-			left := truncateDisplay(label, max(12, w-18))
-			lines = append(lines, fmt.Sprintf("  %s  %s %s", padRight(left, max(12, w-18)), bar, styleMuted.Render(stat)))
+			left := truncateDisplay(label, max(12, w-20))
+			lines = append(lines, fmt.Sprintf("  %s  %s %s", padRight(left, max(12, w-20)), bar, styleMuted.Render(stat)))
 		}
 		lines = append(lines, "")
 	}
@@ -403,11 +413,11 @@ func (m *appModel) renderCourseDetailBody(d *course.Detail) string {
 	if len(d.TaskPoints) > 0 {
 		lines = append(lines, styleSectionTitle.Render("任务点"))
 		for _, p := range d.TaskPoints {
-			mark := styleMuted.Render("○")
+			mark := styleMuted.Render("[ ]")
 			if p.Completed != nil && *p.Completed {
-				mark = styleSuccess.Render("✓")
+				mark = styleSuccess.Render("[x]")
 			}
-			lines = append(lines, "  "+mark+" "+truncateDisplay(p.Title, w-6))
+			lines = append(lines, "  "+mark+" "+truncateDisplay(p.Title, w-8))
 		}
 		lines = append(lines, "")
 	}
@@ -415,7 +425,7 @@ func (m *appModel) renderCourseDetailBody(d *course.Detail) string {
 	if len(d.Works) > 0 {
 		lines = append(lines, styleSectionTitle.Render("作业"))
 		for _, wk := range d.Works {
-			lines = append(lines, "  "+styleWarning.Render("•")+" "+truncateDisplay(wk.Name, w-6))
+			lines = append(lines, "  "+styleWarning.Render("-")+" "+truncateDisplay(wk.Name, w-6))
 		}
 		lines = append(lines, "")
 	}
@@ -423,7 +433,7 @@ func (m *appModel) renderCourseDetailBody(d *course.Detail) string {
 	if len(d.Exams) > 0 {
 		lines = append(lines, styleSectionTitle.Render("考试"))
 		for _, ex := range d.Exams {
-			lines = append(lines, "  "+styleDanger.Render("•")+" "+truncateDisplay(ex.Name, w-6))
+			lines = append(lines, "  "+styleDanger.Render("-")+" "+truncateDisplay(ex.Name, w-6))
 		}
 		lines = append(lines, "")
 	}
@@ -431,7 +441,7 @@ func (m *appModel) renderCourseDetailBody(d *course.Detail) string {
 	if len(d.Documents) > 0 {
 		lines = append(lines, styleSectionTitle.Render("资料"))
 		for _, doc := range d.Documents {
-			lines = append(lines, "  "+styleMuted.Render("•")+" "+truncateDisplay(doc.Name, w-6))
+			lines = append(lines, "  "+styleMuted.Render("-")+" "+truncateDisplay(doc.Name, w-6))
 		}
 	}
 
@@ -478,6 +488,7 @@ func (m *appModel) openStartTaskForCourses(picked []aggregation.Course) tea.Cmd 
 	m.startKindIdx = 0
 	m.startWorkerCount = m.client.configStore.Current().Task.EffectiveWorkerCount()
 	m.startConfirmStep = false
+	m.startConfirmBtn = 0
 	m.startBusy = false
 	m.startErr = ""
 	return nil
@@ -499,30 +510,37 @@ func (m *appModel) updateStartTaskModal(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 
 	if m.startConfirmStep {
 		switch msg.String() {
-		case "-", "_", "left", "h":
+		case "-", "_":
 			if m.startWorkerCount > 1 {
 				m.startWorkerCount--
 			}
 			return m, nil
-		case "+", "=", "right", "l":
+		case "+", "=":
 			m.startWorkerCount++
 			return m, nil
-		case "y", "Y", "enter":
-			acc, ok := m.activeAccount()
-			if !ok {
-				m.startErr = "当前未登录账号"
+		case "left", "h":
+			if m.startConfirmBtn == 1 {
+				m.startConfirmBtn = 0
+			} else if m.startWorkerCount > 1 {
+				m.startWorkerCount--
+			}
+			return m, nil
+		case "right", "l":
+			if m.startConfirmBtn == 0 {
+				m.startWorkerCount++
+			}
+			return m, nil
+		case "tab":
+			m.startConfirmBtn = 1 - m.startConfirmBtn
+			return m, nil
+		case "y", "Y":
+			return m.submitStartTask()
+		case "enter", " ":
+			if m.startConfirmBtn == 1 {
+				m.startConfirmStep = false
 				return m, nil
 			}
-			m.startBusy = true
-			m.startErr = ""
-			ids := append([]string(nil), m.startCourseIDs...)
-			kind := kinds[m.startKindIdx]
-			workerCount := m.startWorkerCount
-			title := strings.Join(m.startCourseNames, "、")
-			return m, func() tea.Msg {
-				err := m.client.createTask(acc, ids, kind, workerCount)
-				return taskCreatedMsg{title: title, kind: kind, err: err}
-			}
+			return m.submitStartTask()
 		case "n", "N":
 			m.startConfirmStep = false
 			return m, nil
@@ -545,11 +563,30 @@ func (m *appModel) updateStartTaskModal(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m.startKindIdx = 1
 	case "3":
 		m.startKindIdx = 2
-	case "enter":
+	case "enter", " ":
 		m.startConfirmStep = true
+		m.startConfirmBtn = 0
 		m.startErr = ""
 	}
 	return m, nil
+}
+
+func (m *appModel) submitStartTask() (tea.Model, tea.Cmd) {
+	acc, ok := m.activeAccount()
+	if !ok {
+		m.startErr = "当前未登录账号"
+		return m, nil
+	}
+	m.startBusy = true
+	m.startErr = ""
+	ids := append([]string(nil), m.startCourseIDs...)
+	kind := kinds[m.startKindIdx]
+	workerCount := m.startWorkerCount
+	title := strings.Join(m.startCourseNames, "、")
+	return m, func() tea.Msg {
+		err := m.client.createTask(acc, ids, kind, workerCount)
+		return taskCreatedMsg{title: title, kind: kind, err: err}
+	}
 }
 
 func (m *appModel) renderStartTaskModal() string {
@@ -558,13 +595,12 @@ func (m *appModel) renderStartTaskModal() string {
 
 	courseSummary := strings.Join(m.startCourseNames, "、")
 	kindOptions := []struct {
-		key   string
 		title string
 		desc  string
 	}{
-		{"1", "任务点", "自动完成视频、音频、文档及章节测验等学习任务点"},
-		{"2", "作业", "自动拉取并作答所选课程的待完成作业"},
-		{"3", "考试", "自动拉取并作答所选课程的待完成考试"},
+		{"任务点", "自动完成视频、音频、文档及章节测验"},
+		{"作业", "自动拉取并作答所选课程的待完成作业"},
+		{"考试", "自动拉取并作答所选课程的待完成考试"},
 	}
 
 	var lines []string
@@ -577,30 +613,43 @@ func (m *appModel) renderStartTaskModal() string {
 	)
 
 	if !m.startConfirmStep {
-		lines = append(lines, styleMuted.Render("请选择要执行的任务类型："), "")
+		lines = append(lines, styleMuted.Render("选择任务类型："), "")
 		for i, opt := range kindOptions {
 			selected := i == m.startKindIdx
-			row := styleAccent.Render(opt.key+". "+opt.title) + "  " + styleMuted.Render(truncateDisplay(opt.desc, innerW-14))
-			lines = append(lines, renderRow(selected, innerW, row))
+			mark := styleSubtle.Render("( )")
+			titleStyled := styleTextStrong.Render(opt.title)
+			if selected {
+				mark = styleAccent.Render("(*)")
+				titleStyled = styleAccent.Render(opt.title)
+			}
+			row := mark + " " + titleStyled + "  " + styleMuted.Render(truncateDisplay(opt.desc, innerW-16))
+			lines = append(lines, renderRow(selected, true, innerW, row))
 		}
-		lines = append(lines, "", styleMuted.Render("使用 ↑/↓ 选择类型，按 Enter 继续"))
 	} else {
 		chosenKind := labels[kinds[m.startKindIdx]]
+		stepper := styleKeyCap.Render("-") + " " + styleTextStrong.Render(fmt.Sprintf(" %d ", m.startWorkerCount)) + " " + styleKeyCap.Render("+")
+
+		confirmBtn := styleBtnActive.Render(" 确认启动 ")
+		backBtn := styleBtnInactive.Render(" 返回重选 ")
+		if m.startConfirmBtn == 1 {
+			confirmBtn = styleBtnInactive.Render(" 确认启动 ")
+			backBtn = styleBtnActive.Render(" 返回重选 ")
+		}
+
 		lines = append(lines,
-			styleWarning.Render(fmt.Sprintf("确认启动《%s》的【%s】任务？", truncateDisplay(courseSummary, innerW-22), chosenKind)),
+			styleWarning.Render(fmt.Sprintf("确认启动 %s 的 %s 任务？", truncateDisplay(courseSummary, innerW-20), chosenKind)),
 			"",
-			styleMuted.Render("Worker 并发数：")+styleTextStrong.Render(fmt.Sprintf("%d", m.startWorkerCount))+"  "+styleMuted.Render("(←/→ 或 -/+ 调整)"),
-			styleMuted.Render("任务创建后将立即在后台运行，可在「任务」页实时查看进度与日志。"),
+			styleMuted.Render("并发协程数  ")+stepper,
 			"",
-			"  "+keyHint("Enter / y", "确认启动")+"   "+keyHint("Esc / n", "返回重选"),
+			"  "+confirmBtn+"   "+backBtn,
 		)
 	}
 
 	if m.startBusy {
-		lines = append(lines, "", m.spinner.View()+" "+styleAccent.Render("正在创建并启动任务…"))
+		lines = append(lines, "", m.spinner.View()+" "+styleAccent.Render("正在创建并启动任务"))
 	}
 	if m.startErr != "" {
-		lines = append(lines, "", styleDanger.Render("✗ "+truncateDisplay(m.startErr, innerW-2)))
+		lines = append(lines, "", styleDanger.Render(truncateDisplay(m.startErr, innerW-2)))
 	}
 
 	return styleModalBox.Width(boxW).Render(strings.Join(lines, "\n"))

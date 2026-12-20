@@ -16,8 +16,59 @@ import (
 	"github.com/yatori-dev/yatori-xxt/internal/xxt"
 )
 
+func renderCompactQR(content string) (string, error) {
+	q, err := qrcode.New(content, qrcode.Low)
+	if err != nil {
+		return "", err
+	}
+	q.DisableBorder = true
+	bm := q.Bitmap()
+	n := len(bm)
+	if n == 0 {
+		return "", errors.New("空二维码")
+	}
+	pad := 1
+	size := n + pad*2
+	darkAt := func(r, c int) bool {
+		rr := r - pad
+		cc := c - pad
+		if rr < 0 || rr >= n || cc < 0 || cc >= n {
+			return false
+		}
+		return bm[rr][cc]
+	}
+	var b strings.Builder
+	for r := 0; r < size; r += 2 {
+		for c := 0; c < size; c++ {
+			top := darkAt(r, c)
+			bot := false
+			if r+1 < size {
+				bot = darkAt(r+1, c)
+			}
+			switch {
+			case top && bot:
+				b.WriteString("█")
+			case top && !bot:
+				b.WriteString("▀")
+			case !top && bot:
+				b.WriteString("▄")
+			default:
+				b.WriteString(" ")
+			}
+		}
+		if r+2 < size {
+			b.WriteByte('\n')
+		}
+	}
+	return b.String(), nil
+}
+
 func (m *appModel) updateAccounts(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	switch msg.String() {
+	case "left", "h":
+		return m, m.switchTab(tabSettings)
+	case "right", "l":
+		return m, m.switchTab(tabCourses)
 	case "up", "k":
 		if m.accountCursor > 0 {
 			m.accountCursor--
@@ -26,26 +77,9 @@ func (m *appModel) updateAccounts(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		if m.accountCursor < len(m.accounts)-1 {
 			m.accountCursor++
 		}
-	case "enter":
-		if len(m.accounts) == 0 {
-			return m, m.openLoginModal(loginPassword)
-		}
-		target := m.accounts[m.accountCursor]
-		if target.ID != m.client.activeID {
-			m.client.activeID = target.ID
-			m.coursesLoaded = false
-			m.courses = nil
-			m.courseSelected = make(map[string]bool)
-			m.tasksLoaded = false
-			m.tasks = nil
-			m.tasksPage = 0
-			return m, tea.Batch(
-				m.loadTasksCmd(target.ID, 0),
-				m.setToast(toastSuccess, "已切换账号："+clean(target.Name)),
-			)
-		}
-		return m, m.setToast(toastInfo, "当前已使用该账号")
-	case "a", "n", "l":
+	case "enter", " ":
+		return m.activateSelectedAccount()
+	case "a", "n":
 		return m, m.openLoginModal(loginPassword)
 	case "d", "delete":
 		if len(m.accounts) == 0 {
@@ -58,39 +92,38 @@ func (m *appModel) updateAccounts(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
+func (m *appModel) activateSelectedAccount() (tea.Model, tea.Cmd) {
+	if len(m.accounts) == 0 {
+		return m, m.openLoginModal(loginPassword)
+	}
+	target := m.accounts[m.accountCursor]
+	if target.ID != m.client.activeID {
+		m.client.activeID = target.ID
+		m.coursesLoaded = false
+		m.courses = nil
+		m.courseSelected = make(map[string]bool)
+		m.tasksLoaded = false
+		m.tasks = nil
+		m.tasksPage = 0
+		return m, tea.Batch(
+			m.loadTasksCmd(target.ID, 0),
+			m.setToast(toastSuccess, "已切换账号 "+clean(target.Name)),
+		)
+	}
+	return m, m.setToast(toastInfo, "当前已使用该账号")
+}
+
 func (m *appModel) renderAccountsView() string {
 	h := m.contentHeight()
 	if len(m.accounts) == 0 {
-		panel := stylePanelFocused.Width(m.width - 2).Height(h - 2)
-		empty := renderEmptyState(
-			"✦",
-			"尚未登录学习通账号",
-			"按 a 或 Enter 打开登录窗口（支持密码 / 扫码 / 短信登录）",
-			m.width-6,
-			h-4,
-		)
-		return panel.Render(empty)
+		return lipgloss.Place(m.width, h, lipgloss.Center, lipgloss.Center, m.renderLoginCard())
 	}
 
-	if m.isWide() {
-		leftW := (m.width * 52) / 100
-		rightW := m.width - leftW - 1
-		left := m.renderAccountListPanel(leftW, h)
-		right := m.renderAccountDetailPanel(rightW, h)
-		return lipgloss.JoinHorizontal(lipgloss.Top, left, " ", right)
-	}
-	return m.renderAccountListPanel(m.width, h)
-}
-
-func (m *appModel) renderAccountListPanel(w, h int) string {
-	innerW := max(20, w-4)
+	innerW := max(24, m.width-4)
 	title := stylePanelTitle.Render(fmt.Sprintf("已保存账号 (%d)", len(m.accounts)))
-	addHint := styleMuted.Render("按 a 添加新账号")
-	gap := max(1, innerW-lipgloss.Width(title)-lipgloss.Width(addHint))
-	header := title + strings.Repeat(" ", gap) + addHint
 
 	var lines []string
-	lines = append(lines, header, styleHeaderRule.Render(strings.Repeat("─", innerW)))
+	lines = append(lines, title, styleHeaderRule.Render(strings.Repeat("─", innerW)))
 
 	maxRows := max(1, h-5)
 	start := 0
@@ -113,72 +146,52 @@ func (m *appModel) renderAccountListPanel(w, h int) string {
 
 		badge := ""
 		if isActive {
-			badge = styleBadgeSuccess.Render("● 当前")
+			badge = styleBadgeSuccess.Render("当前")
 		}
 		badgeW := lipgloss.Width(badge)
 
 		meta := accountStr
 		if school != "" {
-			meta = school + " · " + accountStr
+			meta = school + "  " + accountStr
 		}
 
 		avail := innerW - 2 - badgeW - 2
 		namePart := truncateDisplay(name, max(8, avail/2))
 		metaPart := truncateDisplay(meta, max(8, avail-lipgloss.Width(namePart)-2))
 
-		rowText := styleTextStrong.Render(namePart) + "  " + styleMuted.Render(metaPart)
+		nameRendered := styleTextStrong.Render(namePart)
+		if selected {
+			nameRendered = styleAccent.Render(namePart)
+		}
+		rowText := nameRendered + "  " + styleMuted.Render(metaPart)
 		if badge != "" {
 			rowGap := max(1, innerW-2-lipgloss.Width(rowText)-badgeW)
 			rowText = rowText + strings.Repeat(" ", rowGap) + badge
 		}
-		lines = append(lines, renderRow(selected, innerW, rowText))
+		lines = append(lines, renderRow(selected, true, innerW, rowText))
 	}
 
-	content := strings.Join(lines, "\n")
-	return stylePanelFocused.Width(w - 2).Height(h - 2).Render(content)
+	return stylePanelFocused.Width(m.width - 2).Height(h - 2).Render(strings.Join(lines, "\n"))
 }
 
-func (m *appModel) renderAccountDetailPanel(w, h int) string {
-	innerW := max(20, w-4)
-	acc := m.accounts[m.accountCursor]
-	isActive := acc.ID == m.client.activeID
+func (m *appModel) blurLoginInputs() {
+	m.loginAccountIn.Blur()
+	m.loginPasswordIn.Blur()
+	m.loginPhoneIn.Blur()
+	m.loginSMSCodeIn.Blur()
+}
 
-	name := clean(acc.Name)
-	if name == "" {
-		name = "未命名用户"
+func (m *appModel) prepareLoginInputs(mode loginMode) {
+	m.loginMode = mode
+	m.loginError = ""
+	m.loginStatusText = ""
+	m.loginFocus = 0
+	m.blurLoginInputs()
+	if mode == loginPassword {
+		m.loginAccountIn.Focus()
+	} else {
+		m.loginPhoneIn.Focus()
 	}
-	school := clean(acc.SchoolName)
-	if school == "" {
-		school = "未获取学校"
-	}
-
-	status := styleBadgeMuted.Render("○ 未激活（按 Enter 切换）")
-	if isActive {
-		status = styleBadgeSuccess.Render("● 当前使用中")
-	}
-
-	var lines []string
-	lines = append(lines,
-		stylePanelTitle.Render("账号详情"),
-		styleHeaderRule.Render(strings.Repeat("─", innerW)),
-		"",
-		styleTextStrong.Render(truncateDisplay(name, innerW)),
-		status,
-		"",
-		styleMuted.Render("学校名称  ")+styleText.Render(truncateDisplay(school, innerW-10)),
-		styleMuted.Render("登录账号  ")+styleText.Render(truncateDisplay(clean(acc.Account), innerW-10)),
-		styleMuted.Render("保存时间  ")+styleText.Render(acc.CreatedAt.Format("2006-01-02 15:04")),
-		"",
-		styleHeaderRule.Render(strings.Repeat("─", innerW)),
-		styleSectionTitle.Render("快捷操作"),
-		"",
-		"  "+keyHint("Enter", "设为当前活动账号"),
-		"  "+keyHint("a", "登录 / 添加新账号（密码·扫码·短信）"),
-		"  "+keyHint("2", "前往课程列表与启动任务"),
-		"  "+keyHint("d", "删除此本地账号及任务记录"),
-	)
-
-	return stylePanel.Width(w - 2).Height(h - 2).Render(strings.Join(lines, "\n"))
 }
 
 func (m *appModel) openLoginModal(mode loginMode) tea.Cmd {
@@ -193,31 +206,16 @@ func (m *appModel) openLoginModal(mode loginMode) tea.Cmd {
 	m.loginPasswordIn.SetValue("")
 	m.loginPhoneIn.SetValue("")
 	m.loginSMSCodeIn.SetValue("")
-	return m.setLoginMode(mode)
+	m.prepareLoginInputs(mode)
+	return tea.Batch(textinput.Blink, m.startQRLoginCmd())
 }
 
 func (m *appModel) setLoginMode(mode loginMode) tea.Cmd {
-	m.cancelQR()
-	m.loginMode = mode
-	m.loginError = ""
-	m.loginStatusText = ""
-	m.loginFocus = 0
-	m.loginAccountIn.Blur()
-	m.loginPasswordIn.Blur()
-	m.loginPhoneIn.Blur()
-	m.loginSMSCodeIn.Blur()
-
-	switch mode {
-	case loginPassword:
-		m.loginAccountIn.Focus()
-		return textinput.Blink
-	case loginQR:
-		return m.startQRLoginCmd()
-	case loginSMS:
-		m.loginPhoneIn.Focus()
-		return textinput.Blink
+	if m.loginMode == mode {
+		return nil
 	}
-	return nil
+	m.prepareLoginInputs(mode)
+	return textinput.Blink
 }
 
 func (m *appModel) cancelQR() {
@@ -229,12 +227,28 @@ func (m *appModel) cancelQR() {
 	m.qrSession = nil
 	m.qrASCII = ""
 	m.qrStatus = ""
+	m.qrError = ""
+	m.qrLoading = false
 }
 
-func (m *appModel) updateLoginModal(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
-	if msg.String() == "esc" {
+func (m *appModel) currentLoginInputEmpty() bool {
+	if m.loginMode == loginPassword {
+		if m.loginFocus == 0 {
+			return m.loginAccountIn.Value() == ""
+		}
+		return m.loginPasswordIn.Value() == ""
+	}
+	if m.loginFocus == 0 {
+		return m.loginPhoneIn.Value() == ""
+	}
+	return m.loginSMSCodeIn.Value() == ""
+}
+
+func (m *appModel) updateLoginForm(msg tea.KeyMsg, isModal bool) (tea.Model, tea.Cmd) {
+	if msg.String() == "esc" && isModal {
 		m.cancelQR()
 		m.loginBusy = false
+		m.blurLoginInputs()
 		m.modal = modalNone
 		return m, nil
 	}
@@ -243,54 +257,46 @@ func (m *appModel) updateLoginModal(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	}
 
 	switch msg.String() {
-	case "f1", "alt+1":
+	case "ctrl+r", "f5":
+		return m, m.startQRLoginCmd()
+	case "f1", "alt+1", "ctrl+left":
 		return m, m.setLoginMode(loginPassword)
-	case "f2", "alt+2":
-		return m, m.setLoginMode(loginQR)
-	case "f3", "alt+3":
+	case "f2", "alt+2", "ctrl+right":
 		return m, m.setLoginMode(loginSMS)
-	case "ctrl+left":
-		prev := loginMode((int(m.loginMode) + 2) % 3)
-		return m, m.setLoginMode(prev)
-	case "ctrl+right":
-		next := loginMode((int(m.loginMode) + 1) % 3)
-		return m, m.setLoginMode(next)
+	case "left":
+		if m.currentLoginInputEmpty() {
+			return m, m.setLoginMode(loginPassword)
+		}
+	case "right":
+		if m.currentLoginInputEmpty() {
+			return m, m.setLoginMode(loginSMS)
+		}
+	case "tab":
+		if isModal {
+			if m.loginMode == loginPassword {
+				return m, m.setLoginMode(loginSMS)
+			}
+			return m, m.setLoginMode(loginPassword)
+		}
 	}
 
 	switch m.loginMode {
-	case loginQR:
-		switch msg.String() {
-		case "left", "shift+tab":
-			return m, m.setLoginMode(loginPassword)
-		case "right", "tab":
-			return m, m.setLoginMode(loginSMS)
-		case "r", "enter":
-			return m, m.startQRLoginCmd()
-		}
-		return m, nil
-
 	case loginPassword:
 		switch msg.String() {
-		case "tab", "down":
+		case "down":
 			if m.loginFocus == 0 {
 				m.loginFocus = 1
 				m.loginAccountIn.Blur()
 				m.loginPasswordIn.Focus()
 				return m, textinput.Blink
 			}
-			if msg.String() == "tab" {
-				return m, m.setLoginMode(loginQR)
-			}
 			return m, nil
-		case "shift+tab", "up":
+		case "up":
 			if m.loginFocus == 1 {
 				m.loginFocus = 0
 				m.loginPasswordIn.Blur()
 				m.loginAccountIn.Focus()
 				return m, textinput.Blink
-			}
-			if msg.String() == "shift+tab" {
-				return m, m.setLoginMode(loginSMS)
 			}
 			return m, nil
 		case "enter":
@@ -320,7 +326,7 @@ func (m *appModel) updateLoginModal(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			}
 			m.loginError = ""
 			m.loginBusy = true
-			m.loginStatusText = "正在验证账号密码…"
+			m.loginStatusText = "正在验证账号密码"
 			return m, m.passwordLoginCmd(account, password)
 		}
 
@@ -334,26 +340,20 @@ func (m *appModel) updateLoginModal(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 
 	case loginSMS:
 		switch msg.String() {
-		case "tab", "down":
+		case "down":
 			if m.loginFocus == 0 {
 				m.loginFocus = 1
 				m.loginPhoneIn.Blur()
 				m.loginSMSCodeIn.Focus()
 				return m, textinput.Blink
 			}
-			if msg.String() == "tab" {
-				return m, m.setLoginMode(loginPassword)
-			}
 			return m, nil
-		case "shift+tab", "up":
+		case "up":
 			if m.loginFocus == 1 {
 				m.loginFocus = 0
 				m.loginSMSCodeIn.Blur()
 				m.loginPhoneIn.Focus()
 				return m, textinput.Blink
-			}
-			if msg.String() == "shift+tab" {
-				return m, m.setLoginMode(loginQR)
 			}
 			return m, nil
 		case "enter":
@@ -365,7 +365,7 @@ func (m *appModel) updateLoginModal(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			if m.loginFocus == 0 || m.smsSession == nil || m.smsSentPhone != phone {
 				m.loginError = ""
 				m.loginBusy = true
-				m.loginStatusText = "正在发送短信验证码…"
+				m.loginStatusText = "正在发送短信验证码"
 				return m, m.sendSMSCmd(phone)
 			}
 			code := strings.TrimSpace(m.loginSMSCodeIn.Value())
@@ -375,7 +375,7 @@ func (m *appModel) updateLoginModal(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			}
 			m.loginError = ""
 			m.loginBusy = true
-			m.loginStatusText = "正在校验短信验证码…"
+			m.loginStatusText = "正在校验短信验证码"
 			return m, m.smsLoginCmd(m.smsSession, phone, code)
 		}
 
@@ -391,36 +391,130 @@ func (m *appModel) updateLoginModal(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
-func (m *appModel) renderLoginModal() string {
-	boxW := min(max(48, m.width-16), 64)
-	innerW := boxW - 6
+const (
+	defaultQRBoxW = 43
+	defaultQRBoxH = 22
+)
 
-	modeLabels := []struct {
-		mode  loginMode
-		label string
-	}{
-		{loginPassword, "F1 密码登录"},
-		{loginQR, "F2 扫码登录"},
-		{loginSMS, "F3 短信登录"},
+func (m *appModel) renderLoginCard() string {
+	qrRaw := strings.TrimRight(m.qrASCII, "\n")
+	qrBoxW := defaultQRBoxW
+	qrBoxH := defaultQRBoxH
+	if qrRaw != "" {
+		qrLines := strings.Split(qrRaw, "\n")
+		qrBoxH = max(defaultQRBoxH, len(qrLines))
+		qrBoxW = max(defaultQRBoxW, lipgloss.Width(qrLines[0]))
 	}
-	var tabs []string
-	for _, item := range modeLabels {
-		if item.mode == m.loginMode {
-			tabs = append(tabs, styleTabActive.Render(item.label))
-		} else {
-			tabs = append(tabs, styleTabInactive.Render(item.label))
-		}
+
+	availH := m.contentHeight()
+	canShowQR := m.width >= qrBoxW+38+10 && availH >= qrBoxH+2
+	if !canShowQR {
+		compactW := min(max(38, m.width-8), 54)
+		return styleModalBox.Padding(1, 2).Render(m.renderCompactRightLogin(compactW))
+	}
+
+	padX := 2
+	padY := 0
+	sepGap := "  "
+	if m.width >= 130 {
+		padX = 4
+		sepGap = "    "
+	}
+	if availH >= qrBoxH+7 {
+		padY = 2
+	} else if availH >= qrBoxH+5 {
+		padY = 1
+	}
+
+	innerBudget := min(124, max(qrBoxW+38+len(sepGap)*2+1, (m.width*72)/100)) - 2 - padX*2
+	qrColW := qrBoxW
+	if innerBudget > qrBoxW+56+len(sepGap)*2+1 {
+		qrColW = qrBoxW + 4
+	}
+	rightColW := min(60, max(38, innerBudget-qrColW-len(sepGap)*2-1))
+
+	statusText := m.qrStatus
+	if statusText == "" {
+		statusText = "学习通扫码登录"
+	}
+	var qrFooter string
+	if m.qrError != "" {
+		qrFooter = styleDanger.Render(truncateDisplay(m.qrError, qrColW))
+	} else {
+		qrFooter = styleMuted.Render(truncateDisplay(statusText, qrColW))
+	}
+
+	var qrBody string
+	if qrRaw != "" {
+		qrStyled := lipgloss.NewStyle().
+			Background(lipgloss.Color("#FFFFFF")).
+			Foreground(lipgloss.Color("#000000")).
+			Render(qrRaw)
+		qrBody = lipgloss.Place(qrColW, qrBoxH, lipgloss.Center, lipgloss.Center, qrStyled)
+	} else if m.qrLoading {
+		qrBody = lipgloss.Place(qrColW, qrBoxH, lipgloss.Center, lipgloss.Center, m.spinner.View()+" 正在获取二维码")
+	} else {
+		qrBody = lipgloss.Place(qrColW, qrBoxH, lipgloss.Center, lipgloss.Center, styleMuted.Render("二维码暂不可用"))
+	}
+
+	var leftCol string
+	if qrBoxH+3+padY*2 > availH {
+		leftCol = qrBody
+	} else {
+		leftCol = lipgloss.JoinVertical(
+			lipgloss.Center,
+			qrBody,
+			qrFooter,
+		)
+	}
+
+	rightCol := m.renderCompactRightLogin(rightColW)
+
+	colH := min(availH-2-padY*2, max(lipgloss.Height(leftCol), lipgloss.Height(rightCol)))
+	if colH < 1 {
+		colH = 1
+	}
+	sepLines := make([]string, colH)
+	for i := range sepLines {
+		sepLines[i] = styleHeaderRule.Render("│")
+	}
+	sep := strings.Join(sepLines, "\n")
+
+	body := lipgloss.JoinHorizontal(
+		lipgloss.Center,
+		leftCol,
+		sepGap,
+		sep,
+		sepGap,
+		rightCol,
+	)
+
+	cardBox := lipgloss.NewStyle().
+		Border(lipgloss.RoundedBorder()).
+		BorderForeground(colorPrimary).
+		Padding(padY, padX).
+		MaxHeight(availH)
+
+	return cardBox.Render(body)
+}
+
+func (m *appModel) renderCompactRightLogin(w int) string {
+	pwTab := styleTabInactive.Render("账密登录")
+	smsTab := styleTabInactive.Render("短信登录")
+	if m.loginMode == loginPassword {
+		pwTab = styleTabActive.Render("账密登录")
+	} else {
+		smsTab = styleTabActive.Render("短信登录")
 	}
 
 	var lines []string
 	lines = append(lines,
-		stylePanelTitle.Render("登录学习通账号"),
-		"",
-		strings.Join(tabs, " "),
-		styleHeaderRule.Render(strings.Repeat("─", innerW)),
+		pwTab+" "+smsTab,
+		styleHeaderRule.Render(strings.Repeat("─", w)),
 		"",
 	)
 
+	inputW := max(20, w-2)
 	switch m.loginMode {
 	case loginPassword:
 		accStyle := styleInputBlurred
@@ -431,35 +525,12 @@ func (m *appModel) renderLoginModal() string {
 			passStyle = styleInputFocused
 		}
 		lines = append(lines,
-			styleMuted.Render("账号 / 手机号"),
-			accStyle.Width(innerW-2).Render(m.loginAccountIn.View()),
+			styleMuted.Render("手机号"),
+			accStyle.Width(inputW).Render(m.loginAccountIn.View()),
 			"",
-			styleMuted.Render("登录密码"),
-			passStyle.Width(innerW-2).Render(m.loginPasswordIn.View()),
-			"",
-			styleMuted.Render("按 Enter 切换/提交，Tab 可切换到扫码登录"),
+			styleMuted.Render("密码"),
+			passStyle.Width(inputW).Render(m.loginPasswordIn.View()),
 		)
-
-	case loginQR:
-		if m.qrASCII != "" {
-			qrFrame := lipgloss.NewStyle().
-				Background(lipgloss.Color("#FFFFFF")).
-				Foreground(lipgloss.Color("#000000")).
-				Padding(0, 1).
-				Render(strings.TrimRight(m.qrASCII, "\n"))
-			lines = append(lines, lipgloss.PlaceHorizontal(innerW, lipgloss.Center, qrFrame), "")
-		} else if m.loginBusy {
-			lines = append(lines, m.spinner.View()+" "+styleText.Render("正在获取登录二维码…"), "")
-		}
-		statusLine := m.qrStatus
-		if statusLine != "" {
-			if m.loginBusy || m.qrSession != nil {
-				statusLine = m.spinner.View() + " " + statusLine
-			}
-			lines = append(lines, lipgloss.PlaceHorizontal(innerW, lipgloss.Center, styleAccent.Render(statusLine)))
-		}
-		lines = append(lines, lipgloss.PlaceHorizontal(innerW, lipgloss.Center, styleMuted.Render("按 r 刷新二维码 · ←/→ 切换登录方式")))
-
 	case loginSMS:
 		phoneStyle := styleInputBlurred
 		codeStyle := styleInputBlurred
@@ -470,23 +541,23 @@ func (m *appModel) renderLoginModal() string {
 		}
 		lines = append(lines,
 			styleMuted.Render("手机号（回车发送验证码）"),
-			phoneStyle.Width(innerW-2).Render(m.loginPhoneIn.View()),
+			phoneStyle.Width(inputW).Render(m.loginPhoneIn.View()),
 			"",
 			styleMuted.Render("短信验证码"),
-			codeStyle.Width(innerW-2).Render(m.loginSMSCodeIn.View()),
+			codeStyle.Width(inputW).Render(m.loginSMSCodeIn.View()),
 		)
 	}
 
-	if m.loginBusy && m.loginMode != loginQR {
+	if m.loginBusy {
 		lines = append(lines, "", m.spinner.View()+" "+styleAccent.Render(m.loginStatusText))
 	} else if m.loginStatusText != "" && m.loginMode == loginSMS {
-		lines = append(lines, "", styleSuccess.Render("✓ "+m.loginStatusText))
+		lines = append(lines, "", styleSuccess.Render(m.loginStatusText))
 	}
 	if m.loginError != "" {
-		lines = append(lines, "", styleDanger.Render("✗ "+truncateDisplay(m.loginError, innerW-2)))
+		lines = append(lines, "", styleDanger.Render(truncateDisplay(m.loginError, w)))
 	}
 
-	return styleModalBox.Width(boxW).Render(strings.Join(lines, "\n"))
+	return lipgloss.NewStyle().Width(w).Render(strings.Join(lines, "\n"))
 }
 
 func (m *appModel) passwordLoginCmd(account, password string) tea.Cmd {
@@ -554,22 +625,22 @@ func (m *appModel) startQRLoginCmd() tea.Cmd {
 	qrCtx, cancel := context.WithTimeout(m.ctx, 3*time.Minute)
 	m.qrCancel = cancel
 	gen := m.qrGen
-	m.loginBusy = true
-	m.loginError = ""
-	m.qrStatus = "正在生成二维码…"
+	m.qrLoading = true
+	m.qrError = ""
+	m.qrStatus = "正在生成二维码"
 
 	return func() tea.Msg {
 		qr, err := xxt.NewQRLogin(qrCtx)
 		if err != nil {
 			return qrStartedMsg{gen: gen, err: localRemoteError(err)}
 		}
-		code, err := qrcode.New(qr.Content(), qrcode.Medium)
+		ascii, err := renderCompactQR(qr.Content())
 		if err != nil {
 			return qrStartedMsg{gen: gen, err: err}
 		}
 		return qrStartedMsg{
 			session: qr,
-			ascii:   code.ToSmallString(false),
+			ascii:   ascii,
 			gen:     gen,
 		}
 	}
@@ -655,7 +726,7 @@ func (m *appModel) renderDeleteModal() string {
 
 	var lines []string
 	lines = append(lines,
-		styleDanger.Render("⚠ 删除本地账号"),
+		styleDanger.Render("删除本地账号"),
 		styleHeaderRule.Render(strings.Repeat("─", innerW)),
 		"",
 		styleText.Render("即将删除账号：")+styleTextStrong.Render(truncateDisplay(targetName, innerW-14)),
@@ -665,10 +736,10 @@ func (m *appModel) renderDeleteModal() string {
 		styleInputFocused.Width(innerW-2).Render(m.deleteInput.View()),
 	)
 	if m.deleteBusy {
-		lines = append(lines, "", m.spinner.View()+" "+styleDanger.Render("正在删除…"))
+		lines = append(lines, "", m.spinner.View()+" "+styleDanger.Render("正在删除"))
 	}
 	if m.deleteError != "" {
-		lines = append(lines, "", styleDanger.Render("✗ "+truncateDisplay(m.deleteError, innerW-2)))
+		lines = append(lines, "", styleDanger.Render(truncateDisplay(m.deleteError, innerW-2)))
 	}
 	return styleModalDanger.Width(boxW).Render(strings.Join(lines, "\n"))
 }

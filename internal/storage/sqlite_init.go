@@ -27,6 +27,7 @@ func SqliteInit(dbPath string) (result *gorm.DB, err error) {
 		&model.AccountPO{},
 		&model.TaskPO{},
 		&model.TaskPointCompletionPO{},
+		&model.SettingPO{},
 	)
 	if err != nil {
 		return nil, err

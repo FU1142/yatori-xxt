@@ -51,18 +51,17 @@ const (
 	tabAccounts tabID = iota
 	tabCourses
 	tabTasks
-	tabStatus
+	tabSettings
 )
 
 var tabNames = []struct {
 	id    tabID
-	key   string
 	label string
 }{
-	{tabAccounts, "1", "账号"},
-	{tabCourses, "2", "课程"},
-	{tabTasks, "3", "任务"},
-	{tabStatus, "4", "题库与状态"},
+	{tabAccounts, "账号"},
+	{tabCourses, "课程"},
+	{tabTasks, "任务"},
+	{tabSettings, "设置"},
 }
 
 type modalKind int
@@ -74,6 +73,8 @@ const (
 	modalCourseDetail
 	modalStartTask
 	modalStopTask
+	modalEditSetting
+	modalEditAI
 )
 
 type toastKind int
@@ -94,7 +95,6 @@ type loginMode int
 
 const (
 	loginPassword loginMode = iota
-	loginQR
 	loginSMS
 )
 
@@ -198,6 +198,8 @@ type appModel struct {
 	qrSession       *xxt.QRLogin
 	qrASCII         string
 	qrStatus        string
+	qrError         string
+	qrLoading       bool
 	qrGen           int
 	qrCancel        context.CancelFunc
 
@@ -229,57 +231,75 @@ type appModel struct {
 	startKindIdx     int
 	startWorkerCount int
 	startConfirmStep bool
+	startConfirmBtn  int
 	startBusy        bool
 	startErr         string
 
-	tasksAccountID string
-	tasks          []model.TaskPO
-	tasksPage      int
-	tasksHasMore   bool
-	tasksLoading   bool
-	tasksLoaded    bool
-	tasksErr       string
-	taskCursor     int
-	taskFocusLogs  bool
-	taskLogID      string
-	taskLogLines   []string
-	taskLogErr     string
-	taskLogView    viewport.Model
+	tasksAccountID  string
+	tasks           []model.TaskPO
+	tasksPage       int
+	tasksHasMore    bool
+	tasksLoading    bool
+	tasksLoaded     bool
+	tasksErr        string
+	taskCursor      int
+	taskFocusLogs   bool
+	taskInspectJSON bool
+	taskAutoFollow  bool
+	taskLogID       string
+	taskLogLines    []string
+	taskLogErr      string
+	taskLogView     viewport.Model
 
 	stopTargetID    string
 	stopTargetTitle string
+	stopConfirmBtn  int
 	stopBusy        bool
 	stopErr         string
+
+	settingCursor    int
+	settingEditField int
+	settingEditIn    textinput.Model
+	settingEditTitle string
+	settingEditHint  string
+	settingEditErr   string
+	aiNameIn         textinput.Model
+	aiBaseURLIn      textinput.Model
+	aiAPIKeyIn       textinput.Model
+	aiModelIn        textinput.Model
+	aiFocus          int
+	aiEditIndex      int
+	aiEditErr        string
 }
 
 func newAppModel(ctx context.Context, c *client) *appModel {
 	sp := spinner.New()
-	sp.Spinner = spinner.Dot
+	sp.Spinner = spinner.MiniDot
 	sp.Style = lipgloss.NewStyle().Foreground(colorPrimary)
 
 	accIn := textinput.New()
-	accIn.Placeholder = "输入手机号或超星账号"
+	accIn.Placeholder = "请输入手机号"
 	accIn.CharLimit = 256
-	accIn.Width = 36
+	accIn.Width = 38
 
 	passIn := textinput.New()
 	passIn.Placeholder = "输入登录密码"
 	passIn.EchoMode = textinput.EchoPassword
-	passIn.EchoCharacter = '•'
+	passIn.EchoCharacter = '*'
 	passIn.CharLimit = 1024
-	passIn.Width = 36
+	passIn.Width = 38
 
 	phoneIn := textinput.New()
-	phoneIn.Placeholder = "输入 11 位手机号"
+	phoneIn.Placeholder = "请输入手机号"
 	phoneIn.CharLimit = 11
-	phoneIn.Width = 36
+	phoneIn.Width = 38
 
 	codeIn := textinput.New()
-	codeIn.Placeholder = "输入 4-8 位短信验证码"
+	codeIn.Placeholder = "请输入验证码"
 	codeIn.EchoMode = textinput.EchoPassword
-	codeIn.EchoCharacter = '•'
+	codeIn.EchoCharacter = '*'
 	codeIn.CharLimit = 8
-	codeIn.Width = 36
+	codeIn.Width = 38
 
 	delIn := textinput.New()
 	delIn.Placeholder = "输入 DELETE 确认删除"
@@ -287,15 +307,41 @@ func newAppModel(ctx context.Context, c *client) *appModel {
 	delIn.Width = 32
 
 	filterIn := textinput.New()
-	filterIn.Placeholder = "按课程名或教师筛选…"
+	filterIn.Placeholder = "按课程名或教师筛选"
 	filterIn.CharLimit = 64
-	filterIn.Width = 32
+	filterIn.Width = 28
+
+	settingIn := textinput.New()
+	settingIn.CharLimit = 512
+	settingIn.Width = 44
+
+	aiName := textinput.New()
+	aiName.Placeholder = "例如 OpenAI"
+	aiName.CharLimit = 64
+	aiName.Width = 40
+
+	aiBase := textinput.New()
+	aiBase.Placeholder = "https://api.openai.com/v1"
+	aiBase.CharLimit = 256
+	aiBase.Width = 40
+
+	aiKey := textinput.New()
+	aiKey.Placeholder = "sk-..."
+	aiKey.EchoMode = textinput.EchoPassword
+	aiKey.EchoCharacter = '*'
+	aiKey.CharLimit = 256
+	aiKey.Width = 40
+
+	aiModel := textinput.New()
+	aiModel.Placeholder = "例如 gpt-4o-mini"
+	aiModel.CharLimit = 128
+	aiModel.Width = 40
 
 	m := &appModel{
 		client:          c,
 		ctx:             ctx,
-		width:           100,
-		height:          30,
+		width:           110,
+		height:          32,
 		activeTab:       tabAccounts,
 		spinner:         sp,
 		loginAccountIn:  accIn,
@@ -304,16 +350,29 @@ func newAppModel(ctx context.Context, c *client) *appModel {
 		loginSMSCodeIn:  codeIn,
 		deleteInput:     delIn,
 		courseFilterIn:  filterIn,
+		settingEditIn:   settingIn,
+		aiNameIn:        aiName,
+		aiBaseURLIn:     aiBase,
+		aiAPIKeyIn:      aiKey,
+		aiModelIn:       aiModel,
 		courseSelected:  make(map[string]bool),
 		coursesProc:     make(map[string]string),
 		detailViewport:  viewport.New(76, 18),
-		taskLogView:     viewport.New(48, 16),
+		taskLogView:     viewport.New(50, 16),
+		taskAutoFollow:  true,
 	}
 	if accounts, err := c.accounts(); err == nil {
 		m.syncAccounts(accounts)
 		m.accountsLoaded = true
 	}
+	if len(m.accounts) == 0 {
+		m.prepareLoginInputs(loginPassword)
+	}
 	return m
+}
+
+func (m *appModel) isInlineLogin() bool {
+	return m.modal == modalNone && m.activeTab == tabAccounts && len(m.accounts) == 0
 }
 
 func (m *appModel) Init() tea.Cmd {
@@ -325,6 +384,8 @@ func (m *appModel) Init() tea.Cmd {
 		cmds = append(cmds, m.loadAccountsCmd())
 	} else if acc, ok := m.activeAccount(); ok {
 		cmds = append(cmds, m.loadTasksCmd(acc.ID, 0))
+	} else {
+		cmds = append(cmds, textinput.Blink, m.startQRLoginCmd())
 	}
 	return tea.Batch(cmds...)
 }
@@ -389,12 +450,21 @@ func (m *appModel) switchTab(tab tabID) tea.Cmd {
 	if m.activeTab == tab {
 		return nil
 	}
+	wasInlineLogin := m.isInlineLogin()
 	m.activeTab = tab
 	m.courseFilterMode = false
 	m.courseFilterIn.Blur()
 	m.taskFocusLogs = false
+	if wasInlineLogin && tab != tabAccounts {
+		m.cancelQR()
+		m.blurLoginInputs()
+	}
 	switch tab {
 	case tabAccounts:
+		if len(m.accounts) == 0 {
+			m.prepareLoginInputs(m.loginMode)
+			return tea.Batch(textinput.Blink, m.startQRLoginCmd())
+		}
 		return m.loadAccountsCmd()
 	case tabCourses:
 		acc, ok := m.activeAccount()
@@ -411,7 +481,7 @@ func (m *appModel) switchTab(tab tabID) tea.Cmd {
 			return nil
 		}
 		return m.loadTasksCmd(acc.ID, m.tasksPage)
-	case tabStatus:
+	case tabSettings:
 		return nil
 	}
 	return nil
@@ -420,12 +490,12 @@ func (m *appModel) switchTab(tab tabID) tea.Cmd {
 func (m *appModel) resizeComponents() {
 	contentH := m.contentHeight()
 	modalW := min(max(56, m.width-12), 96)
-	modalH := max(10, m.height-10)
+	modalH := max(10, m.height-8)
 	m.detailViewport.Width = max(20, modalW-6)
 	m.detailViewport.Height = max(6, modalH-6)
 
 	if m.isWide() {
-		leftW := (m.width * 48) / 100
+		leftW := (m.width * 46) / 100
 		rightW := m.width - leftW - 1
 		m.taskLogView.Width = max(20, rightW-4)
 		m.taskLogView.Height = max(6, contentH-8)
@@ -433,6 +503,12 @@ func (m *appModel) resizeComponents() {
 		m.taskLogView.Width = max(20, m.width-4)
 		m.taskLogView.Height = max(5, contentH/2-5)
 	}
+	loginInW := min(54, max(32, (m.width*72)/100-defaultQRBoxW-20))
+	m.loginAccountIn.Width = loginInW
+	m.loginPasswordIn.Width = loginInW
+	m.loginPhoneIn.Width = loginInW
+	m.loginSMSCodeIn.Width = loginInW
+	m.syncTaskInspectorContent(false)
 }
 
 func (m *appModel) isWide() bool {
@@ -440,9 +516,9 @@ func (m *appModel) isWide() bool {
 }
 
 func (m *appModel) contentHeight() int {
-	h := m.height - 6
-	if h < 10 {
-		h = 10
+	h := m.height - 3
+	if h < 12 {
+		h = 12
 	}
 	return h
 }
@@ -458,6 +534,9 @@ func (m *appModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		m.resizeComponents()
 		return m, nil
+
+	case tea.MouseMsg:
+		return m.handleMouse(msg)
 
 	case spinner.TickMsg:
 		var cmd tea.Cmd
@@ -483,19 +562,25 @@ func (m *appModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if msg.err != nil {
 			return m, m.setToast(toastError, msg.err.Error())
 		}
+		hadAccounts := len(m.accounts) > 0
 		m.syncAccounts(msg.accounts)
 		m.accountsLoaded = true
+		if len(m.accounts) == 0 && hadAccounts && m.activeTab == tabAccounts && m.modal == modalNone {
+			m.prepareLoginInputs(loginPassword)
+			return m, tea.Batch(textinput.Blink, m.startQRLoginCmd())
+		}
 		return m, nil
 
 	case loginSuccessMsg:
 		m.cancelQR()
 		m.loginBusy = false
 		m.modal = modalNone
+		m.blurLoginInputs()
 		m.coursesLoaded = false
 		m.tasksLoaded = false
 		return m, tea.Batch(
 			m.loadAccountsCmd(),
-			m.setToast(toastSuccess, "登录成功："+msg.name),
+			m.setToast(toastSuccess, "登录成功 "+msg.name),
 		)
 
 	case loginErrMsg:
@@ -504,42 +589,43 @@ func (m *appModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 
 	case qrStartedMsg:
-		if msg.gen != m.qrGen || m.modal != modalLogin || m.loginMode != loginQR {
+		if msg.gen != m.qrGen || (m.modal != modalLogin && !m.isInlineLogin()) {
 			return m, nil
 		}
-		m.loginBusy = false
+		m.qrLoading = false
 		if msg.err != nil {
-			m.loginError = clean(msg.err.Error())
-			m.qrStatus = "二维码获取失败"
+			m.qrError = clean(msg.err.Error())
+			m.qrStatus = "二维码加载失败"
 			return m, nil
 		}
 		m.qrSession = msg.session
 		m.qrASCII = msg.ascii
-		m.qrStatus = "请使用学习通 App 扫码登录"
+		m.qrError = ""
+		m.qrStatus = "学习通扫码登录"
 		return m, m.pollQRCmd(msg.gen, msg.session)
 
 	case qrPollMsg:
-		if msg.gen != m.qrGen || m.modal != modalLogin || m.loginMode != loginQR {
+		if msg.gen != m.qrGen || (m.modal != modalLogin && !m.isInlineLogin()) {
 			return m, nil
 		}
 		if msg.err != nil {
-			m.loginError = clean(msg.err.Error())
-			m.qrStatus = "扫码未完成，按 r 刷新二维码"
+			m.qrError = clean(msg.err.Error())
+			m.qrStatus = "扫码未完成"
 			return m, nil
 		}
 		switch msg.status {
 		case "confirmed":
-			m.qrStatus = "已确认，正在保存会话…"
+			m.qrStatus = "已确认 正在保存会话"
 			m.loginBusy = true
 			return m, m.finalizeQRLoginCmd(m.qrSession)
 		case "scanned":
-			m.qrStatus = "已扫码，请在手机上点击确认"
+			m.qrStatus = "已扫码 请在手机确认"
 			return m, m.pollQRCmd(msg.gen, m.qrSession)
 		case "pending":
 			return m, m.pollQRCmd(msg.gen, m.qrSession)
 		default:
-			m.loginError = "二维码已失效，请按 r 刷新"
-			m.qrStatus = "二维码已失效"
+			m.qrError = "二维码已失效"
+			m.qrStatus = "请按 Ctrl+R 刷新"
 			return m, nil
 		}
 
@@ -573,7 +659,7 @@ func (m *appModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.tasks = nil
 		return m, tea.Batch(
 			m.loadAccountsCmd(),
-			m.setToast(toastSuccess, "已删除本地账号及其任务记录"),
+			m.setToast(toastSuccess, "已删除本地账号"),
 		)
 
 	case coursesLoadedMsg:
@@ -621,7 +707,7 @@ func (m *appModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.tasksPage = 0
 		m.activeTab = tabTasks
 		var cmds []tea.Cmd
-		cmds = append(cmds, m.setToast(toastSuccess, fmt.Sprintf("已启动《%s》的%s任务", msg.title, labels[msg.kind])))
+		cmds = append(cmds, m.setToast(toastSuccess, fmt.Sprintf("已启动 %s %s 任务", msg.title, labels[msg.kind])))
 		if acc, ok := m.activeAccount(); ok {
 			cmds = append(cmds, m.loadTasksCmd(acc.ID, 0))
 		}
@@ -644,6 +730,9 @@ func (m *appModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		if len(m.tasks) > 0 {
 			selectedID := m.tasks[m.taskCursor].ID
+			if m.taskInspectJSON {
+				m.syncTaskInspectorContent(false)
+			}
 			return m, m.loadTaskLogsCmd(selectedID)
 		}
 		m.taskLogID = ""
@@ -661,11 +750,10 @@ func (m *appModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		m.taskLogErr = ""
-		atBottom := m.taskLogView.AtBottom() || len(m.taskLogLines) == 0
+		wasAtBottom := m.taskLogView.AtBottom() || len(m.taskLogLines) == 0
 		m.taskLogLines = msg.lines
-		m.taskLogView.SetContent(m.formatTaskLogs(msg.lines))
-		if atBottom {
-			m.taskLogView.GotoBottom()
+		if !m.taskInspectJSON {
+			m.syncTaskInspectorContent(m.taskAutoFollow && wasAtBottom)
 		}
 		return m, nil
 
@@ -677,7 +765,7 @@ func (m *appModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		m.modal = modalNone
 		var cmds []tea.Cmd
-		cmds = append(cmds, m.setToast(toastInfo, "已发送停止任务指令"))
+		cmds = append(cmds, m.setToast(toastInfo, "已发送停止指令"))
 		if acc, ok := m.activeAccount(); ok {
 			cmds = append(cmds, m.loadTasksCmd(acc.ID, m.tasksPage))
 		}
@@ -691,6 +779,18 @@ func (m *appModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 		if m.modal != modalNone {
 			return m.updateModal(msg)
+		}
+
+		if m.isInlineLogin() {
+			if msg.String() == "tab" {
+				next := tabID((int(m.activeTab) + 1) % len(tabNames))
+				return m, m.switchTab(next)
+			}
+			if msg.String() == "shift+tab" {
+				prev := tabID((int(m.activeTab) - 1 + len(tabNames)) % len(tabNames))
+				return m, m.switchTab(prev)
+			}
+			return m.updateLoginForm(msg, false)
 		}
 
 		if m.activeTab == tabCourses && m.courseFilterMode {
@@ -714,7 +814,7 @@ func (m *appModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		case "3":
 			return m, m.switchTab(tabTasks)
 		case "4":
-			return m, m.switchTab(tabStatus)
+			return m, m.switchTab(tabSettings)
 		}
 
 		switch m.activeTab {
@@ -724,8 +824,88 @@ func (m *appModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m.updateCourses(msg)
 		case tabTasks:
 			return m.updateTasks(msg)
-		case tabStatus:
-			return m.updateStatus(msg)
+		case tabSettings:
+			return m.updateSettings(msg)
+		}
+	}
+	return m, nil
+}
+
+func (m *appModel) handleMouse(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
+	if m.modal != modalNone {
+		switch msg.Button {
+		case tea.MouseButtonWheelUp:
+			if m.modal == modalCourseDetail {
+				m.detailViewport.LineUp(3)
+			}
+		case tea.MouseButtonWheelDown:
+			if m.modal == modalCourseDetail {
+				m.detailViewport.LineDown(3)
+			}
+		}
+		return m, nil
+	}
+
+	switch msg.Button {
+	case tea.MouseButtonLeft:
+		if msg.Action == tea.MouseActionPress && msg.Y == 0 {
+			x := 0
+			for _, t := range tabNames {
+				w := lipgloss.Width(styleTabActive.Render(t.label))
+				if msg.X >= x && msg.X < x+w {
+					return m, m.switchTab(t.id)
+				}
+				x += w + 1
+			}
+		}
+	case tea.MouseButtonWheelUp:
+		switch m.activeTab {
+		case tabAccounts:
+			if m.accountCursor > 0 {
+				m.accountCursor--
+			}
+		case tabCourses:
+			if m.courseCursor > 0 {
+				m.courseCursor--
+			}
+		case tabTasks:
+			if m.taskFocusLogs {
+				m.taskLogView.LineUp(3)
+			} else if m.taskCursor > 0 {
+				m.taskCursor--
+				if len(m.tasks) > 0 {
+					return m, m.loadTaskLogsCmd(m.tasks[m.taskCursor].ID)
+				}
+			}
+		case tabSettings:
+			if m.settingCursor > 0 {
+				m.settingCursor--
+			}
+		}
+	case tea.MouseButtonWheelDown:
+		switch m.activeTab {
+		case tabAccounts:
+			if m.accountCursor < len(m.accounts)-1 {
+				m.accountCursor++
+			}
+		case tabCourses:
+			list := m.filteredCourses()
+			if m.courseCursor < len(list)-1 {
+				m.courseCursor++
+			}
+		case tabTasks:
+			if m.taskFocusLogs {
+				m.taskLogView.LineDown(3)
+			} else if m.taskCursor < len(m.tasks)-1 {
+				m.taskCursor++
+				if len(m.tasks) > 0 {
+					return m, m.loadTaskLogsCmd(m.tasks[m.taskCursor].ID)
+				}
+			}
+		case tabSettings:
+			if m.settingCursor < m.settingRowCount()-1 {
+				m.settingCursor++
+			}
 		}
 	}
 	return m, nil
@@ -734,7 +914,7 @@ func (m *appModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 func (m *appModel) updateModal(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	switch m.modal {
 	case modalLogin:
-		return m.updateLoginModal(msg)
+		return m.updateLoginForm(msg, true)
 	case modalDeleteAccount:
 		return m.updateDeleteModal(msg)
 	case modalCourseDetail:
@@ -743,13 +923,16 @@ func (m *appModel) updateModal(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return m.updateStartTaskModal(msg)
 	case modalStopTask:
 		return m.updateStopTaskModal(msg)
+	case modalEditSetting:
+		return m.updateEditSettingModal(msg)
+	case modalEditAI:
+		return m.updateEditAIModal(msg)
 	}
 	return m, nil
 }
 
 func (m *appModel) View() string {
-	header := m.renderHeader()
-	tabs := m.renderTabs()
+	topBar := m.renderTopBar()
 
 	var body string
 	if m.modal != modalNone {
@@ -762,42 +945,49 @@ func (m *appModel) View() string {
 			body = m.renderCoursesView()
 		case tabTasks:
 			body = m.renderTasksView()
-		case tabStatus:
-			body = m.renderStatusView()
+		case tabSettings:
+			body = m.renderSettingsView()
 		}
 	}
 
-	toastBar := m.renderToast()
 	footer := m.renderFooter()
 
 	return lipgloss.JoinVertical(
 		lipgloss.Left,
-		header,
-		tabs,
+		topBar,
 		body,
-		toastBar,
 		footer,
 	)
 }
 
-func (m *appModel) renderHeader() string {
-	left := styleBrandBadge.Render("✦ YATORI") + styleBrandSub.Render("学习通个人客户端")
+func (m *appModel) renderTopBar() string {
+	var tabParts []string
+	for _, t := range tabNames {
+		if t.id == m.activeTab {
+			tabParts = append(tabParts, styleTabActive.Render(t.label))
+		} else {
+			tabParts = append(tabParts, styleTabInactive.Render(t.label))
+		}
+	}
+	left := strings.Join(tabParts, " ")
 
 	var rightParts []string
 	if running := m.runningTaskCount(); running > 0 {
-		rightParts = append(rightParts, styleRunningPill.Render(fmt.Sprintf("%s %d 任务运行中", m.spinner.View(), running)))
+		rightParts = append(rightParts, styleRunningPill.Render(fmt.Sprintf("%s 运行中 %d", m.spinner.View(), running)))
 	}
 	if acc, ok := m.activeAccount(); ok {
-		label := clean(acc.Name)
-		if label == "" {
-			label = clean(acc.Account)
+		name := clean(acc.Name)
+		phone := clean(acc.Account)
+		info := "已登录"
+		if name != "" {
+			info += " " + name
 		}
-		if school := clean(acc.SchoolName); school != "" {
-			label += " · " + school
+		if phone != "" && phone != name {
+			info += " " + phone
 		}
-		rightParts = append(rightParts, styleAccountPillActive.Render("● "+truncateDisplay(label, max(16, m.width/2-12))))
+		rightParts = append(rightParts, styleAccountPillActive.Render(truncateDisplay(info, max(16, m.width/2))))
 	} else {
-		rightParts = append(rightParts, styleAccountPillEmpty.Render("○ 未登录"))
+		rightParts = append(rightParts, styleAccountPillEmpty.Render("未登录"))
 	}
 	right := strings.Join(rightParts, " ")
 
@@ -805,36 +995,9 @@ func (m *appModel) renderHeader() string {
 	if gap < 1 {
 		gap = 1
 	}
-	return left + strings.Repeat(" ", gap) + right
-}
-
-func (m *appModel) renderTabs() string {
-	var parts []string
-	for _, t := range tabNames {
-		label := fmt.Sprintf("%s %s", t.key, t.label)
-		if t.id == m.activeTab {
-			parts = append(parts, styleTabActive.Render(label))
-		} else {
-			parts = append(parts, styleTabInactive.Render(label))
-		}
-	}
-	row := strings.Join(parts, " ")
+	row := left + strings.Repeat(" ", gap) + right
 	rule := styleHeaderRule.Render(strings.Repeat("─", max(10, m.width)))
 	return lipgloss.JoinVertical(lipgloss.Left, row, rule)
-}
-
-func (m *appModel) renderToast() string {
-	if m.toast.text == "" {
-		return ""
-	}
-	switch m.toast.kind {
-	case toastSuccess:
-		return styleToastSuccess.Render("✓ " + truncateDisplay(m.toast.text, m.width-4))
-	case toastError:
-		return styleToastError.Render("✗ " + truncateDisplay(m.toast.text, m.width-4))
-	default:
-		return styleToastInfo.Render("ℹ " + truncateDisplay(m.toast.text, m.width-4))
-	}
 }
 
 func (m *appModel) renderFooter() string {
@@ -842,9 +1005,11 @@ func (m *appModel) renderFooter() string {
 	switch m.modal {
 	case modalLogin:
 		hints = []string{
-			keyHint("Tab", "切换登录方式/输入框"),
-			keyHint("Enter", "确认"),
-			keyHint("Esc", "取消"),
+			keyHint("←/→", "切换账密/短信"),
+			keyHint("↑/↓", "切换输入"),
+			keyHint("Enter", "登录"),
+			keyHint("Ctrl+R", "刷新码"),
+			keyHint("Esc", "关闭"),
 		}
 	case modalDeleteAccount:
 		hints = []string{
@@ -858,26 +1023,53 @@ func (m *appModel) renderFooter() string {
 			keyHint("Esc", "返回"),
 		}
 	case modalStartTask:
-		hints = []string{
-			keyHint("↑/↓", "选择类型"),
-			keyHint("Enter", "确认"),
-			keyHint("Esc", "取消"),
+		if m.startConfirmStep {
+			hints = []string{
+				keyHint("←/→", "调整并发"),
+				keyHint("Tab", "切换按钮"),
+				keyHint("Enter", "确认"),
+				keyHint("Esc", "返回"),
+			}
+		} else {
+			hints = []string{
+				keyHint("↑/↓", "选择类型"),
+				keyHint("Enter", "下一步"),
+				keyHint("Esc", "取消"),
+			}
 		}
 	case modalStopTask:
 		hints = []string{
-			keyHint("y/Enter", "确认停止"),
+			keyHint("←/→", "切换按钮"),
+			keyHint("Enter", "确认"),
+			keyHint("Esc", "取消"),
+		}
+	case modalEditSetting, modalEditAI:
+		hints = []string{
+			keyHint("↑/↓", "切换项"),
+			keyHint("Enter", "保存"),
 			keyHint("Esc", "取消"),
 		}
 	default:
 		switch m.activeTab {
 		case tabAccounts:
-			hints = []string{
-				keyHint("↑/↓", "选择"),
-				keyHint("Enter", "切换账号"),
-				keyHint("a", "登录新账号"),
-				keyHint("d", "删除账号"),
-				keyHint("Tab", "切页"),
-				keyHint("q", "退出"),
+			if m.isInlineLogin() {
+				hints = []string{
+					keyHint("←/→", "切换账密/短信"),
+					keyHint("↑/↓", "切换输入"),
+					keyHint("Enter", "登录"),
+					keyHint("Ctrl+R", "刷新码"),
+					keyHint("Tab", "切页"),
+					keyHint("Ctrl+C", "退出"),
+				}
+			} else {
+				hints = []string{
+					keyHint("↑/↓", "选择"),
+					keyHint("Enter", "切换账号"),
+					keyHint("a", "新增账号"),
+					keyHint("d", "删除"),
+					keyHint("←/→", "切页"),
+					keyHint("q", "退出"),
+				}
 			}
 		case tabCourses:
 			if m.courseFilterMode {
@@ -888,48 +1080,79 @@ func (m *appModel) renderFooter() string {
 			} else {
 				hints = []string{
 					keyHint("↑/↓", "移动"),
-					keyHint("Space", "多选"),
+					keyHint("Space", "勾选"),
+					keyHint("a", "全选"),
 					keyHint("Enter", "详情"),
-					keyHint("s", "启动任务"),
+					keyHint("s", "启动"),
 					keyHint("/", "筛选"),
 					keyHint("r", "刷新"),
+					keyHint("←/→", "切页"),
 					keyHint("q", "退出"),
 				}
 			}
 		case tabTasks:
 			if m.taskFocusLogs {
 				hints = []string{
-					keyHint("↑/↓", "滚动日志"),
-					keyHint("g/G", "顶/底"),
-					keyHint("Esc", "返回列表"),
+					keyHint("↑/↓", "滚动"),
+					keyHint("←", "返回列表"),
+					keyHint("Space", "跟随/暂停"),
+					keyHint("v", "日志/JSON"),
 					keyHint("q", "退出"),
 				}
 			} else {
 				hints = []string{
-					keyHint("↑/↓", "选择任务"),
-					keyHint("Enter", "滚动日志"),
-					keyHint("x", "停止任务"),
-					keyHint("r", "刷新"),
+					keyHint("↑/↓", "选择"),
+					keyHint("→", "查看日志"),
+					keyHint("v", "日志/JSON"),
+					keyHint("x", "停止"),
 					keyHint("[/]", "翻页"),
+					keyHint("r", "刷新"),
 					keyHint("q", "退出"),
 				}
 			}
-		case tabStatus:
+		case tabSettings:
 			hints = []string{
-				keyHint("Tab", "切换页面"),
-				keyHint("1-4", "快速跳转"),
+				keyHint("↑/↓", "选择"),
+				keyHint("←/→", "调整数值"),
+				keyHint("Enter", "编辑"),
+				keyHint("Space", "启停AI"),
+				keyHint("d", "删除AI"),
+				keyHint("Tab", "切页"),
 				keyHint("q", "退出"),
 			}
 		}
 	}
-	return formatKeyBar(hints, m.width)
+
+	toast := ""
+	if m.toast.text != "" {
+		maxToast := max(12, m.width/3)
+		switch m.toast.kind {
+		case toastSuccess:
+			toast = styleToastSuccess.Render(truncateDisplay(m.toast.text, maxToast))
+		case toastError:
+			toast = styleToastError.Render(truncateDisplay(m.toast.text, maxToast))
+		default:
+			toast = styleToastInfo.Render(truncateDisplay(m.toast.text, maxToast))
+		}
+	}
+
+	hintBudget := m.width
+	if toast != "" {
+		hintBudget = max(20, m.width-lipgloss.Width(toast)-2)
+	}
+	left := formatKeyBar(hints, hintBudget)
+	if toast == "" {
+		return left
+	}
+	gap := max(1, m.width-lipgloss.Width(left)-lipgloss.Width(toast))
+	return left + strings.Repeat(" ", gap) + toast
 }
 
 func (m *appModel) renderModal() string {
 	var box string
 	switch m.modal {
 	case modalLogin:
-		box = m.renderLoginModal()
+		box = m.renderLoginCard()
 	case modalDeleteAccount:
 		box = m.renderDeleteModal()
 	case modalCourseDetail:
@@ -938,6 +1161,10 @@ func (m *appModel) renderModal() string {
 		box = m.renderStartTaskModal()
 	case modalStopTask:
 		box = m.renderStopTaskModal()
+	case modalEditSetting:
+		box = m.renderEditSettingModal()
+	case modalEditAI:
+		box = m.renderEditAIModal()
 	}
 	return lipgloss.Place(m.width, m.contentHeight(), lipgloss.Center, lipgloss.Center, box)
 }
@@ -1011,7 +1238,7 @@ func (c *client) runMenu(ctx context.Context, input io.Reader, out io.Writer) er
 		opts = append(opts, tea.WithAltScreen(), tea.WithMouseCellMotion())
 	} else {
 		opts = append(opts, tea.WithoutRenderer())
-		fmt.Fprintln(out, "Yatori / 学习通个人客户端")
+		fmt.Fprintln(out, "Yatori")
 	}
 
 	p := tea.NewProgram(m, opts...)

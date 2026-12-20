@@ -22,6 +22,7 @@ const (
 
 type client struct {
 	db              *gorm.DB
+	logHub          *task.LogHub
 	taskManager     *task.Manager
 	activeID        string
 	accountService  *account.Service
@@ -34,11 +35,12 @@ type client struct {
 
 func newClient(db *gorm.DB, cfg config.AppConfig) (*client, error) {
 	configStore := config.NewAppConfigStore(cfg)
-	logHub := task.NewLogHub(cfg.Log.TaskDir, 200)
+	logHub := task.NewLogHub(200)
 	accountService := account.NewService(db)
 	sessionProvider := xxt.NewProvider(accountService)
 	app := &client{
-		db: db,
+		db:     db,
+		logHub: logHub,
 
 		accountService:  accountService,
 		sessionProvider: sessionProvider,

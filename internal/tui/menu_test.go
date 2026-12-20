@@ -3,7 +3,6 @@ package tui
 import (
 	"context"
 	"net/http"
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -38,7 +37,6 @@ func testClient(t *testing.T, database string) *client {
 	sqlDB.SetMaxOpenConns(1)
 	sqlDB.SetMaxIdleConns(1)
 	s, err := newClient(db, config.AppConfig{
-		Log:          config.LogConfig{TaskDir: filepath.Join(filepath.Dir(database), "logs")},
 		QuestionBank: config.QuestionBankConfig{Endpoints: []string{"https://bank.example/api/search"}, APIKey: "private-question-key", TimeoutSeconds: 30},
 	})
 	if err != nil {
@@ -138,15 +136,17 @@ func TestMenuLoginAndReopen(t *testing.T) {
 		m.resizeComponents()
 
 		var views strings.Builder
-		pressKey(m, "2")
+		pressKey(m, "tab")
 		views.WriteString(m.View())
 
 		pressKey(m, "4")
 		views.WriteString(m.View())
 
 		pressKey(m, "1")
-		for _, acct := range []string{"18800000000", "18800000001"} {
-			pressKey(m, "a")
+		for idx, acct := range []string{"18800000000", "18800000001"} {
+			if idx > 0 {
+				pressKey(m, "a")
+			}
 			typeString(m, acct)
 			pressKey(m, "enter")
 			typeString(m, "account-password")
@@ -293,9 +293,7 @@ func TestMenuTaskLifecycle(t *testing.T) {
 	if err := s.db.First(&row).Error; err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(s.configStore.Current().Log.TaskDir, row.ID+".log"), []byte("任务日志\x1b[2J\n"), 0600); err != nil {
-		t.Fatal(err)
-	}
+	s.logHub.Append(row.ID, "任务日志\x1b[2J")
 
 	pressKey(m, "3")
 	pressKey(m, "r")

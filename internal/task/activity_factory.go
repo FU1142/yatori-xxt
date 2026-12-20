@@ -21,10 +21,6 @@ func buildXXTActivity(logs *LogHub, progress *ProgressHub, taskID string, user c
 		act.SetErrorLogger(func(prefix string, err error) {
 			logs.AppendError(taskID, prefix, err)
 		})
-		act.SetChapterQuestionDiagnosticLogger(func(diagnostic activity.ChapterQuestionDiagnostic) error {
-			diagnostic.TaskID = taskID
-			return logs.StoreChapterQuestionDiagnostic(diagnostic)
-		})
 	}
 	if progress != nil && taskID != "" {
 		setActivityProgressReporter(act, progress, taskID)

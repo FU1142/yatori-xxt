@@ -32,15 +32,11 @@ func TestClientDatabaseProcessHelper(t *testing.T) {
 
 func TestClientDatabaseExclusiveAcrossProcesses(t *testing.T) {
 	directory := t.TempDir()
-	database := filepath.Join(directory, "local.db")
-	configPath := filepath.Join(directory, "config.toml")
-	configText := fmt.Sprintf("[database]\npath = %q\n[log]\ntask_dir = %q\n[auth]\naccount_secret = \"process-test-account\"\n", filepath.ToSlash(database), filepath.ToSlash(filepath.Join(directory, "logs")))
-	if err := os.WriteFile(configPath, []byte(configText), 0600); err != nil {
-		t.Fatal(err)
-	}
+	database := filepath.Join(directory, databasePath)
 	command := func(ctx context.Context) *exec.Cmd {
 		cmd := exec.CommandContext(ctx, os.Args[0], "-test.run=^TestClientDatabaseProcessHelper$")
-		cmd.Env = append(os.Environ(), "YATORI_PROCESS_LOCK_TEST=client", "YATORI_CONFIG="+configPath)
+		cmd.Dir = directory
+		cmd.Env = append(os.Environ(), "YATORI_PROCESS_LOCK_TEST=client", "YATORI_CONFIG=")
 		cmd.WaitDelay = time.Second
 		return cmd
 	}
