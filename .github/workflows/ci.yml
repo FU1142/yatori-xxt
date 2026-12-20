@@ -1,0 +1,57 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Test ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            cgo: "1"
+            race: "-race"
+          - os: windows-latest
+            cgo: "0"
+            race: ""
+          - os: macos-latest
+            cgo: "0"
+            race: ""
+    env:
+      CGO_ENABLED: ${{ matrix.cgo }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v7.1.0
+        with:
+          go-version: stable
+          check-latest: true
+      - name: Build client
+        run: go build -trimpath .
+      - name: Check Go formatting
+        shell: bash
+        run: git ls-files -z '*.go' | xargs -0 gofmt -l | tee format.txt && test ! -s format.txt
+      - name: Verify modules
+        run: go mod verify
+      - name: Vet Go
+        run: go vet ./...
+      - name: Test Go
+        run: go test ${{ matrix.race }} -count=1 -timeout=20m ./...
+      - name: Check dependency files
+        run: git diff --exit-code -- go.mod go.sum

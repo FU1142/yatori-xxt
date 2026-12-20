@@ -1,0 +1,70 @@
+name: Update dependencies and toolchains
+
+on:
+  schedule:
+    - cron: "17 4 * * *"
+  workflow_dispatch:
+
+permissions:
+  actions: write
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: update-go-toolchain
+  cancel-in-progress: false
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      CGO_ENABLED: "1"
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v7.1.0
+        with:
+          go-version: stable
+          check-latest: true
+      - name: Update Go requirement
+        id: update
+        shell: bash
+        run: |
+          go get go@latest
+          go mod tidy
+      - name: Check Go changes
+        id: changes
+        shell: bash
+        run: |
+          if git diff --quiet -- go.mod go.sum; then
+            echo 'changed=false' >> "$GITHUB_OUTPUT"
+          else
+            echo 'changed=true' >> "$GITHUB_OUTPUT"
+          fi
+      - name: Validate update
+        if: steps.changes.outputs.changed == 'true'
+        run: |
+          go mod verify
+          go build .
+          go vet ./...
+          go test -race -count=1 -timeout=20m ./...
+      - uses: peter-evans/create-pull-request@v8.1.4
+        id: pull-request
+        if: steps.changes.outputs.changed == 'true'
+        with:
+          branch: hungryM0/update-go-toolchain
+          commit-message: "build: 更新依赖与工具链"
+          title: "build: 更新依赖与工具链"
+          body: "更新 Go 工具链和模块依赖。"
+          add-paths: |
+            go.mod
+            go.sum
+          delete-branch: true
+      - name: Run full CI for toolchain pull request
+        if: steps.pull-request.outputs.pull-request-operation == 'created' || steps.pull-request.outputs.pull-request-operation == 'updated'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: gh workflow run ci.yml --ref hungryM0/update-go-toolchain

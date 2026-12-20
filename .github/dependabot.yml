@@ -1,0 +1,21 @@
+version: 2
+updates:
+  - package-ecosystem: gomod
+    directory: /
+    allow:
+      - dependency-type: all
+    schedule:
+      interval: daily
+    open-pull-requests-limit: 20
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: daily
+    open-pull-requests-limit: 20
+  - package-ecosystem: pip
+    directory: /internal/xxtcore/ocr/testdata
+    allow:
+      - dependency-type: all
+    schedule:
+      interval: daily
+    open-pull-requests-limit: 20
