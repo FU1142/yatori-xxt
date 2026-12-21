@@ -3,6 +3,7 @@ package activity
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	coursepkg "github.com/yatori-dev/yatori-xxt/internal/course"
 	"io"
@@ -44,17 +45,16 @@ type microCourseIframe struct {
 	HasData bool
 }
 
-func (activity *XXTActivity) scanMicroCourseUnits(ctx context.Context, session *workerSession, course *aggregation.Course, knowledge aggregation.KnowledgeItem, cards []aggregation.Card, classID int, courseID int) ([]taskUnit, bool, map[string]struct{}) {
+func (activity *XXTActivity) scanMicroCourseUnits(ctx context.Context, course *aggregation.Course, knowledge aggregation.KnowledgeItem, cards []aggregation.Card, classID int, courseID int) ([]taskUnit, error) {
 	units := make([]taskUnit, 0)
-	unresolved := map[string]struct{}{}
+	var scanErr error
 	for cardIndex, card := range cards {
 		if err := ctx.Err(); err != nil {
-			return units, false, unresolved
+			return units, ctx.Err()
 		}
 		microCourse, ok, err := parseMicroCoursePoint(cardIndex, card, courseID, classID, course.Cpi)
 		if err != nil {
-			activity.logCourse(course, fmt.Sprintf("[%s %s] 微课任务点解析失败 parse_error: %s", knowledge.Label, knowledge.Name, err.Error()))
-			addScanIssue(unresolved, scanIssueKey(course, 0, "parse_error", card.KnowledgeID, cardIndex))
+			scanErr = errors.Join(scanErr, fmt.Errorf("微课任务点解析失败: %w", err))
 			continue
 		}
 		if !ok || !microCourse.IsJob {
@@ -70,14 +70,14 @@ func (activity *XXTActivity) scanMicroCourseUnits(ctx context.Context, session *
 			Title:          selectedPoint.Title,
 		}
 		units = append(units, taskUnit{
-			Key:  buildTaskKey("microcourse", course.Key, selectedPoint.KnowledgeID, selectedPoint.CardIndex, "", selectedPoint.JobID, selectedPoint.Title),
+
 			Meta: meta,
 			Run: func(ctx context.Context, worker *workerSession) error {
 				return activity.runMicroCourseTask(ctx, worker, meta, selectedPoint)
 			},
 		})
 	}
-	return units, false, unresolved
+	return units, scanErr
 }
 
 func parseMicroCoursePoint(cardIndex int, card aggregation.Card, courseID int, classID int, cpi int) (microCoursePoint, bool, error) {

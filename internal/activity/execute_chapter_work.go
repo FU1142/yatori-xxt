@@ -58,22 +58,22 @@ func (activity *XXTActivity) runChapterWorkTask(ctx context.Context, session *wo
 	if submitErr != nil {
 		activity.log(activity.taskPrefix(meta) + " " + actionName + "失败: " + submitErr.Error() + "；" + submissionResponseBody(submissionResponse))
 		if isTerminalChapterWorkSubmitError(submitErr) {
-			return terminalTaskError(submitErr)
+			return noCardRefresh(submitErr)
 		}
 		return submitErr
 	}
 	reportErr := requireSuccessfulSubmitReport(submissionResponse, actionName, !submit)
 	if success, decodeErr := decodeSubmitSuccess(submissionResponse, !submit); decodeErr == nil && !success {
 		activity.log(activity.taskPrefix(meta) + " " + actionName + "异常: " + reportErr.Error() + "；" + submissionResponseBody(submissionResponse))
-		return terminalTaskError(reportErr)
+		return noCardRefresh(reportErr)
 	}
 	if answerErr != nil {
 		if reportErr != nil {
 			activity.log(activity.taskPrefix(meta) + " " + actionName + "异常: " + reportErr.Error() + "；" + submissionResponseBody(submissionResponse))
-			return terminalTaskError(reportErr)
+			return noCardRefresh(reportErr)
 		}
 		activity.log(activity.taskPrefix(meta) + " " + actionName + "结果: " + summarizeRemoteResponse(submissionResponse, nil))
-		return unfinishedTaskError(answerErr)
+		return noCardRefresh(answerErr)
 	}
 	if reportErr == nil {
 		activity.log(activity.taskPrefix(meta) + " " + actionName + "结果: " + summarizeRemoteResponse(submissionResponse, nil))
@@ -83,7 +83,7 @@ func (activity *XXTActivity) runChapterWorkTask(ctx context.Context, session *wo
 		return nil
 	}
 	activity.log(activity.taskPrefix(meta) + " " + actionName + "异常: " + reportErr.Error() + "；" + submissionResponseBody(submissionResponse))
-	return unfinishedTaskError(reportErr)
+	return noCardRefresh(reportErr)
 }
 
 func defaultAnswerChapterWork(ctx context.Context, activity *XXTActivity, remoteSession *xuexitongApi.Session, question *xuexitongApi.Question) error {
@@ -104,7 +104,6 @@ func (activity *XXTActivity) loadChapterWorkQuestion(ctx context.Context, remote
 
 	questionSet, err := fetchChapterWorkQuestionFn(ctx, remoteSession, &refreshedPoint)
 	if err != nil {
-		activity.saveChapterQuestionDiagnostic(meta, refreshedPoint, err)
 		if strings.Contains(err.Error(), "已截止，不能作答") {
 			activity.log(activity.taskPrefix(meta) + " 章节测试已截止，已自动跳过")
 			return xuexitongApi.Question{}, true, nil
@@ -112,7 +111,7 @@ func (activity *XXTActivity) loadChapterWorkQuestion(ctx context.Context, remote
 		var chapterNotOpened aggregation.ChapterNotOpened
 		if errors.As(err, &chapterNotOpened) {
 			activity.log(activity.taskPrefix(meta) + " 章节测试被前置任务阻塞: " + err.Error())
-			return xuexitongApi.Question{}, false, unfinishedTaskError(err)
+			return xuexitongApi.Question{}, false, noCardRefresh(err)
 		}
 		activity.log(activity.taskPrefix(meta) + " 拉取章节测试题目失败: " + err.Error())
 		return xuexitongApi.Question{}, false, err
@@ -120,7 +119,7 @@ func (activity *XXTActivity) loadChapterWorkQuestion(ctx context.Context, remote
 	fillChapterWorkQuestionContext(&questionSet, workPoint, course)
 	if !hasAnswerableChapterQuestion(&questionSet) {
 		activity.log(activity.taskPrefix(meta) + " 章节测试任务点题目为空，记为未完成")
-		return xuexitongApi.Question{}, false, unfinishedTaskError(errors.New("学习通仍有未完成任务点"))
+		return xuexitongApi.Question{}, false, noCardRefresh(errors.New("学习通仍有未完成任务点"))
 	}
 	activity.log(fmt.Sprintf("%s 章节测试题目解析: total=%d choice=%d judge=%d fill=%d short=%d term=%d essay=%d matching=%d other=%d",
 		activity.taskPrefix(meta),
@@ -204,24 +203,22 @@ func (activity *XXTActivity) answerChapterWork(ctx context.Context, remoteSessio
 			answerErrors = append(answerErrors, ctx.Err())
 			return
 		}
-		if providers := activity.externalAIProviders(); len(providers) > 0 {
-			var externalAnswers []string
-			_, externalErr := qcore.ChatWithResponsesPoolObserved(ctx, providers, message, func(raw string) error {
+		if activity.Settings.AIBaseURL != "" {
+			raw, externalErr := qcore.Chat(ctx, activity.Settings, message)
+			if externalErr == nil {
 				var parsed []string
 				if err := json.Unmarshal([]byte(qcore.NormalizeJSONAnswerContent(raw)), &parsed); err != nil {
-					return fmt.Errorf("外部 AI 回复不是 JSON 字符串数组: %w", err)
+					externalErr = fmt.Errorf("外部 AI 回复不是 JSON 字符串数组: %w", err)
+				} else {
+					var answers []string
+					answers, externalErr = normalizeChapterAnswer(setter, parsed)
+					if externalErr == nil {
+						setter.SetAnswers(answers)
+						return
+					}
 				}
-				var err error
-				externalAnswers, err = normalizeChapterAnswer(setter, parsed)
-				return err
-			}, func(attempt qcore.ResponsesAttempt) {
-				activity.logDiagnostic(fmt.Sprintf("章节测试外部 AI 尝试: qid=%s provider=%s protocol=%s endpoint=%s attempt=%d http=%d parse_limit_exceeded=%t body=%s error=%s", qid, attempt.Provider, attempt.Protocol, attempt.Endpoint, attempt.Number, attempt.StatusCode, attempt.ParseLimitExceeded, attempt.ResponseBody, attempt.Error), attempt.Error)
-			})
-			if externalErr == nil {
-				setter.SetAnswers(externalAnswers)
-				return
 			}
-			activity.log(fmt.Sprintf("章节测试外部 AI 全部失败: qid=%s reason=%s", qid, externalErr))
+			activity.log(fmt.Sprintf("章节测试外部 AI 失败: qid=%s reason=%s", qid, externalErr))
 			if ctx.Err() != nil {
 				answerErrors = append(answerErrors, ctx.Err())
 				return

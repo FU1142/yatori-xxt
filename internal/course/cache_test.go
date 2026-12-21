@@ -3,135 +3,130 @@ package course
 import (
 	"context"
 	"errors"
-	"github.com/yatori-dev/yatori-xxt/internal/config"
-	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/yatori-dev/yatori-xxt/internal/xxt"
 	"github.com/yatori-dev/yatori-xxt/internal/xxtcore/aggregation"
 )
 
-func TestContextCourseDetailReusesCatalogAndCachesResult(t *testing.T) {
-	service := NewService(
-		func(config.User) ([]aggregation.Course, error) {
-			return nil, errors.New("legacy course puller should not be called")
-		},
-		func(config.User, string) (*Detail, error) {
-			return nil, errors.New("legacy detail puller should not be called")
-		},
-	)
-	var catalogCalls atomic.Int64
-	var detailCalls atomic.Int64
-	service.SetContextPullers(
-		func(context.Context, config.User) ([]aggregation.Course, error) {
-			catalogCalls.Add(1)
-			return []aggregation.Course{{Key: "class-1", CourseID: "course-1", CourseName: "课程 A"}}, nil
-		},
-		func(_ context.Context, _ config.User, selected aggregation.Course) (*Detail, error) {
-			detailCalls.Add(1)
-			return &Detail{Course: selected}, nil
-		},
-	)
-
-	for range 2 {
-		detail, err := service.PullCourseDetailContext(context.Background(), "account-1", config.User{}, "class-1")
-		if err != nil {
-			t.Fatalf("pull detail: %v", err)
-		}
-		if detail.Course.CourseID != "course-1" {
-			t.Fatalf("course id = %q, want course-1", detail.Course.CourseID)
-		}
+func TestCatalogAndDetailRefreshByAccount(t *testing.T) {
+	s := NewService(nil)
+	catalogs, details := 0, 0
+	s.catalog = func(ctx context.Context, user string) (CatalogResult, error) {
+		catalogs++
+		return CatalogResult{Courses: []aggregation.Course{{Key: "class", CourseName: user}}}, nil
 	}
-	if catalogCalls.Load() != 1 || detailCalls.Load() != 1 {
-		t.Fatalf("calls catalog/detail = %d/%d, want 1/1", catalogCalls.Load(), detailCalls.Load())
+	s.detail = func(ctx context.Context, user string, c aggregation.Course) (*Detail, error) {
+		details++
+		return &Detail{Course: c, Works: []aggregation.Work{{Params: map[string]string{"key": user}}}}, nil
+	}
+	check := func(id string) {
+		t.Helper()
+		user := id
+		result, err := s.Catalog(t.Context(), user)
+		if err != nil || len(result.Courses) != 1 || result.Courses[0].CourseName != id {
+			t.Fatalf("catalog: %+v, %v", result, err)
+		}
+		d, err := s.Detail(t.Context(), user, result.Courses[0])
+		if err != nil || d.Course.CourseName != id || d.Works[0].Params["key"] != id {
+			t.Fatalf("detail: %+v, %v", d, err)
+		}
+		d.Works[0].Params["key"] = "mutated"
+		result.Courses[0].CourseName = "mutated"
+	}
+	check("a")
+	check("b")
+	check("a")
+	if catalogs != 2 || details != 2 {
+		t.Fatalf("calls %d/%d", catalogs, details)
+	}
+	s.Invalidate("a")
+	check("b")
+	if catalogs != 2 || details != 2 {
+		t.Fatal("other account invalidated")
+	}
+	check("a")
+	if catalogs != 3 || details != 3 {
+		t.Fatalf("calls after refresh %d/%d", catalogs, details)
 	}
 }
 
-func TestIncompleteCourseDetailIsNotCached(t *testing.T) {
-	service := NewService(nil, nil)
-	service.SetWarm(false)
-	var detailCalls atomic.Int64
-	service.SetContextPullers(
-		func(context.Context, config.User) ([]aggregation.Course, error) {
-			return []aggregation.Course{{Key: "class-1"}}, nil
-		},
-		func(context.Context, config.User, aggregation.Course) (*Detail, error) {
-			call := detailCalls.Add(1)
-			return &Detail{Course: aggregation.Course{Key: "class-1"}, Incomplete: call == 1}, nil
-		},
-	)
-
-	for range 3 {
-		if _, err := service.PullCourseDetailContext(context.Background(), "account-1", config.User{}, "class-1"); err != nil {
-			t.Fatalf("pull detail: %v", err)
-		}
-	}
-	if detailCalls.Load() != 2 {
-		t.Fatalf("detail calls = %d, want 2", detailCalls.Load())
-	}
-}
-
-func TestCourseDetailWithMissingTaskPointsIsNotCached(t *testing.T) {
-	service := NewService(nil, nil)
-	var detailCalls atomic.Int64
-	service.SetContextPullers(
-		func(context.Context, config.User) ([]aggregation.Course, error) {
-			return []aggregation.Course{{Key: "class-1", JobCount: 1}}, nil
-		},
-		func(context.Context, config.User, aggregation.Course) (*Detail, error) {
-			call := detailCalls.Add(1)
-			detail := &Detail{Course: aggregation.Course{Key: "class-1", JobCount: 1}}
-			if call > 1 {
-				detail.TaskPoints = []TaskPoint{{ID: "point-1"}}
+func TestIncompleteDetailNotCached(t *testing.T) {
+	for _, partial := range []*Detail{{Incomplete: true}, {TaskPointsIncomplete: true}, {Course: aggregation.Course{JobCount: 1}}} {
+		s := NewService(nil)
+		calls := 0
+		s.detail = func(context.Context, string, aggregation.Course) (*Detail, error) {
+			calls++
+			if calls == 1 {
+				return partial, nil
 			}
-			return detail, nil
-		},
-	)
-
-	for range 3 {
-		if _, err := service.PullCourseDetailContext(context.Background(), "account-1", config.User{}, "class-1"); err != nil {
-			t.Fatalf("pull detail: %v", err)
+			return &Detail{TaskPoints: []TaskPoint{{ID: "point"}}}, nil
 		}
-	}
-	if detailCalls.Load() != 2 {
-		t.Fatalf("detail calls = %d, want 2", detailCalls.Load())
+		for range 3 {
+			if _, err := s.Detail(t.Context(), "a", aggregation.Course{Key: "class"}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if calls != 2 {
+			t.Fatalf("calls=%d for %+v", calls, partial)
+		}
 	}
 }
 
-func TestCatalogRefreshDoesNotInheritLeaderCancellation(t *testing.T) {
-	service := NewService(nil, nil)
-	service.SetWarm(false)
-	started := make(chan struct{})
-	release := make(chan struct{})
-	service.SetContextPullers(func(ctx context.Context, _ config.User) ([]aggregation.Course, error) {
-		close(started)
-		select {
-		case <-release:
-			return []aggregation.Course{{Key: "class-1"}}, nil
-		case <-ctx.Done():
-			return nil, ctx.Err()
+func TestInvalidateDuringCatalogFetch(t *testing.T) {
+	s := NewService(nil)
+	started, release := make(chan struct{}), make(chan struct{})
+	calls := 0
+	s.catalog = func(context.Context, string) (CatalogResult, error) {
+		calls++
+		if calls == 1 {
+			close(started)
+			<-release
+			return CatalogResult{Courses: []aggregation.Course{{Key: "old"}}}, nil
 		}
-	}, nil)
-
-	leaderCtx, cancelLeader := context.WithCancel(context.Background())
-	leaderResult := make(chan error, 1)
-	go func() {
-		_, err := service.PullCoursesContext(leaderCtx, "account-1", config.User{})
-		leaderResult <- err
-	}()
+		return CatalogResult{Courses: []aggregation.Course{{Key: "new"}}}, nil
+	}
+	user := "a"
+	done := make(chan error, 1)
+	go func() { _, err := s.Catalog(t.Context(), user); done <- err }()
 	<-started
-	followerResult := make(chan error, 1)
-	go func() {
-		_, err := service.PullCoursesContext(context.Background(), "account-1", config.User{})
-		followerResult <- err
-	}()
-	cancelLeader()
-	if err := <-leaderResult; !errors.Is(err, context.Canceled) {
-		t.Fatalf("leader error = %v, want canceled", err)
+	s.Invalidate(user)
+	if _, err := s.Catalog(t.Context(), user); err != nil {
+		t.Fatal(err)
 	}
 	close(release)
-	if err := <-followerResult; err != nil {
-		t.Fatalf("follower error = %v, want success", err)
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.Catalog(t.Context(), user)
+	if err != nil || got.Courses[0].Key != "new" || calls != 2 {
+		t.Fatalf("catalog=%+v calls=%d err=%v", got, calls, err)
+	}
+}
+
+func TestCatalogCancellationAndFailureDoNotPoisonCache(t *testing.T) {
+	s := NewService(nil)
+	failure := errors.New("请求失败")
+	calls := 0
+	s.catalog = func(ctx context.Context, user string) (CatalogResult, error) {
+		calls++
+		if calls == 1 {
+			return CatalogResult{}, failure
+		}
+		return CatalogResult{}, nil
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	user := "a"
+	if _, err := s.Catalog(ctx, user); !errors.Is(err, context.Canceled) {
+		t.Fatalf("cancellation %v", err)
+	}
+	if _, err := s.Catalog(t.Context(), user); !errors.Is(err, failure) {
+		t.Fatalf("failure %v", err)
+	}
+	if _, err := s.Catalog(t.Context(), user); err != nil || calls != 2 {
+		t.Fatalf("calls=%d err=%v", calls, err)
 	}
 }
 
@@ -140,62 +135,7 @@ func TestRunWithTimeoutMapsDeadlineToRemoteTimeout(t *testing.T) {
 		<-ctx.Done()
 		return ctx.Err()
 	})
-	if !errors.Is(err, ErrRemoteTimeout) {
+	if !errors.Is(err, xxt.ErrRemoteTimeout) {
 		t.Fatalf("error = %v, want remote timeout", err)
-	}
-}
-
-func TestExpiredCourseDetailIsRefetched(t *testing.T) {
-	service := NewService(nil, nil)
-	now := time.Now()
-	service.ConfigureCache(time.Hour, time.Minute, true, func() time.Time { return now })
-	key := courseDetailCacheKey("account", "class")
-	service.storeCourseDetail("account", key, &Detail{Course: aggregation.Course{CourseName: "旧数据"}}, 0)
-	now = now.Add(time.Minute)
-	service.SetDetailer(func(config.User, string) (*Detail, error) {
-		return &Detail{Course: aggregation.Course{CourseName: "新数据"}}, nil
-	})
-	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
-	defer cancel()
-	detail, err := service.PullCourseDetailContext(ctx, "account", config.User{}, "class")
-	if err != nil || detail.Course.CourseName != "新数据" {
-		t.Fatalf("refetched detail = %+v, err = %v", detail, err)
-	}
-}
-
-func TestExpiredCourseDetailIsRemoved(t *testing.T) {
-	service := NewService(nil, nil)
-	now := time.Now()
-	service.ConfigureCache(time.Hour, time.Minute, true, func() time.Time { return now })
-	key := courseDetailCacheKey("account", "class")
-	service.storeCourseDetail("account", key, &Detail{}, 0)
-	now = now.Add(time.Minute)
-	if _, ok := service.cachedCourseDetail(key); ok {
-		t.Fatal("expired detail served as fresh")
-	}
-	service.mu.Lock()
-	_, ok := service.detailCache.entries[key]
-	service.mu.Unlock()
-	if ok {
-		t.Fatal("expired detail remained cached")
-	}
-}
-
-func TestInvalidateCourseDetailsRejectsOldWrites(t *testing.T) {
-	s := NewService(nil, nil)
-	cards := []aggregation.Card{{Title: "test"}}
-	for _, key := range []string{"a|1", "a|10", "b|1"} {
-		s.storeCourseDetail(key[:1], key, &Detail{}, 0)
-		s.storeChapterCards(key[:1], key+"|2", cards, 0)
-	}
-	s.InvalidateCourseDetails("a", "1")
-	s.storeCourseDetail("a", "a|1", &Detail{}, 0)
-	s.storeChapterCards("a", "a|1|2", cards, 0)
-	for key, want := range map[string]bool{"a|1": false, "a|10": true, "b|1": true} {
-		_, detail := s.cachedCourseDetail(key)
-		_, chapter := s.cachedChapterCards(key + "|2")
-		if detail != want || chapter != want {
-			t.Fatalf("%s detail=%v chapter=%v want=%v", key, detail, chapter, want)
-		}
 	}
 }

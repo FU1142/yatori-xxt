@@ -25,101 +25,60 @@ func confirmRemoteExamWrite(ctx context.Context, remoteSession *xuexitongApi.Ses
 	return false, nil
 }
 
-func (activity *XXTActivity) runCourseExamsWithExecutor(ctx context.Context, executor *taskExecutor, course *aggregation.Course, state runProgressState) (any, error) {
-	value, err := executor.do(ctx, course, func(jobCtx context.Context, worker *workerSession) (any, error) {
-		return aggregation.ListExamsContext(jobCtx, worker.remoteSession, *course)
-	})
+func (activity *XXTActivity) listExams(ctx context.Context, worker *workerSession, course *aggregation.Course) (scanResult, error) {
+	items, err := aggregation.ListExamsContext(ctx, worker.remoteSession, *course)
 	if err != nil {
-		activity.logCourse(course, "拉取考试列表失败: "+err.Error())
-		state.total++
-		state.failed++
-		return state, nil
+		return scanResult{}, fmt.Errorf("拉取考试列表失败: %w", err)
 	}
-	exams := value.([]aggregation.Exam)
-	settings := activity.courseSettings(course)
-	units := make([]taskUnit, 0, len(exams))
-	seen := map[string]struct{}{}
-	for i := range exams {
-		exam := exams[i]
-		itemID := coursepkg.ExamID(course.Key, exam)
-		if !settings.allowsExam(exam.Name) || !activity.allowsItem(course.Key, itemID) {
-			continue
-		}
-		seen[itemID] = struct{}{}
-		unit := taskUnit{Key: itemID, Meta: taskMeta{ItemID: itemID, CourseKey: course.Key, CourseName: course.CourseName, Kind: "考试", Title: exam.Name}, Run: func(jobCtx context.Context, worker *workerSession) error {
-			return activity.executeExam(jobCtx, worker, course, &exam)
-		}}
-		units = append(units, activity.prepareListedUnit(course, unit, exam.Status, coursepkg.ExamRunnable(exam)))
+	var result scanResult
+	for _, item := range items {
+		id := coursepkg.ExamID(course.Key, item)
+		result.units = append(result.units, taskUnit{Meta: taskMeta{ItemID: id, CourseName: course.CourseName, Kind: "考试", Title: item.Name}, Run: func(ctx context.Context, worker *workerSession) error {
+			if remoteTaskWriteStatusConfirmed(item.Status) {
+				return nil
+			}
+			if !coursepkg.ExamRunnable(item) {
+				return fmt.Errorf("无法处理，学习通状态: %s", item.Status)
+			}
+			return activity.executeExam(ctx, worker, course, &item)
+		}})
 	}
-	return activity.runListedUnits(ctx, executor, course, "考试", units, seen, state)
+	return result, nil
 }
 
 func (activity *XXTActivity) executeExam(ctx context.Context, session *workerSession, course *aggregation.Course, exam *aggregation.Exam) error {
-	if err := activity.coursesCustom().ValidateSubmitStrategies(); err != nil {
-		return terminalTaskError(err)
+	if err := activity.Batch.ValidateSubmitStrategies(); err != nil {
+		return noCardRefresh(err)
 	}
-	unitID := coursepkg.ExamID(course.Key, *exam)
-	checkpoint, hasCheckpoint := activity.unitCheckpoint(unitID)
-	if hasCheckpoint && checkpoint.PendingWrite {
-		confirmed, checkErr := confirmRemoteExamWrite(ctx, session.remoteSession, course, exam)
-		if confirmed {
-			return activity.clearUnitCheckpoint(unitID)
-		}
-		if checkErr != nil {
-			return unfinishedTaskError(fmt.Errorf("待确认考试写入的远端状态查询失败: %w", checkErr))
-		}
-		return unfinishedTaskError(errors.New("考试写入结果待确认，已停止自动重放"))
-	}
-	if !hasCheckpoint {
-		checkpoint = UnitExecutionCheckpoint{UnitID: unitID, Kind: "exam", Stage: "entering"}
-		if err := activity.saveUnitCheckpoint(checkpoint); err != nil {
-			return unfinishedTaskError(fmt.Errorf("保存考试检查点失败，已阻止处理: %w", err))
-		}
-	}
-	saveOnly := !shouldSubmitAnsweredQuestion(activity.coursesCustom().ExamAutoSubmit)
+	saveOnly := !shouldSubmitAnsweredQuestion(activity.Batch.ExamAutoSubmit)
 	if err := aggregation.OpenExamContext(ctx, session.remoteSession, exam); err != nil {
 		if errors.Is(err, aggregation.ErrExamCompleted) {
-			return activity.clearUnitCheckpoint(unitID)
+			return nil
 		}
 		return err
 	}
-	if checkpoint.HasConfirmedQuestion && checkpoint.AnswerID != exam.AnswerId {
-		return unfinishedTaskError(errors.New("考试答题记录已变化，不能安全续跑"))
-	}
-	checkpoint.AnswerID = exam.AnswerId
-	checkpoint.Stage = "answering"
-	if err := activity.saveUnitCheckpoint(checkpoint); err != nil {
-		return unfinishedTaskError(err)
-	}
 	if exam.QuestionTotal <= 0 {
-		return unfinishedTaskError(errors.New("考试无题目，无法确认完成"))
+		return noCardRefresh(errors.New("考试无题目，无法确认完成"))
 	}
 	if err := validateRemoteQuestionTotal("考试", exam.QuestionTotal); err != nil {
 		return err
 	}
 	encRetries := 0
+	stage := "saving"
 	recoverEncSession := func() error {
-		checkpoint.PendingWrite = false
-		if err := activity.saveUnitCheckpoint(checkpoint); err != nil {
-			return unfinishedTaskError(err)
-		}
-		activity.log(fmt.Sprintf("[%s][考试][%s] %s响应 enc error，清会话重登并重试 %d/%d", course.CourseName, exam.Name, checkpoint.Stage, encRetries, maxEncReloginRetries))
+		activity.log(fmt.Sprintf("[%s][考试][%s] %s响应 enc error，清会话重登并重试 %d/%d", course.CourseName, exam.Name, stage, encRetries, maxEncReloginRetries))
 		return refreshExamAfterEncError(ctx, session, course, exam)
 	}
 	handleWriteError := func(err error) error {
 		if errors.Is(err, xuexitongApi.ErrRemoteWriteOutcomeUnknown) {
 			confirmed, checkErr := confirmRemoteExamWrite(ctx, session.remoteSession, course, exam)
 			if confirmed {
-				return activity.clearUnitCheckpoint(unitID)
+				return nil
 			}
 			if checkErr != nil {
-				return unfinishedTaskError(fmt.Errorf("%w；远端考试状态查询失败: %v", err, checkErr))
+				return noCardRefresh(fmt.Errorf("%w；远端考试状态查询失败: %v", err, checkErr))
 			}
-			return unfinishedTaskError(fmt.Errorf("%w；考试写入结果待确认，已停止自动重放", err))
-		}
-		checkpoint.PendingWrite = false
-		if saveErr := activity.saveUnitCheckpoint(checkpoint); saveErr != nil {
-			return unfinishedTaskError(saveErr)
+			return noCardRefresh(fmt.Errorf("%w；考试写入结果待确认，已停止自动重放", err))
 		}
 		return err
 	}
@@ -127,21 +86,12 @@ func (activity *XXTActivity) executeExam(ctx context.Context, session *workerSes
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		if checkpoint.HasConfirmedQuestion && i <= checkpoint.LastConfirmedQuestion {
-			continue
-		}
 		question, err := exam.FetchExamQuestionContext(ctx, session.remoteSession, i)
 		if err != nil {
 			return err
 		}
 		if err = activity.writeExamQuestionForAI(ctx, session.remoteSession, course, exam, &question, i+1); err != nil {
 			return err
-		}
-		checkpoint.Stage = "saving"
-		checkpoint.QuestionIndex = i
-		checkpoint.PendingWrite = true
-		if err = activity.saveUnitCheckpoint(checkpoint); err != nil {
-			return unfinishedTaskError(err)
 		}
 		responseBody, err := retryEncWrite(ctx, &encRetries, func() (string, error) {
 			return session.remoteSession.SaveExamAnswerContext(ctx, &question.ExamAnswer)
@@ -157,24 +107,13 @@ func (activity *XXTActivity) executeExam(ctx context.Context, session *workerSes
 				return err
 			}
 			question = freshQuestion
-			checkpoint.PendingWrite = true
-			if err := activity.saveUnitCheckpoint(checkpoint); err != nil {
-				return unfinishedTaskError(err)
-			}
 			return nil
 		})
 		if err != nil {
 			return handleWriteError(err)
 		}
-		checkpoint.PendingWrite = false
-		checkpoint.Stage = "answering"
-		checkpoint.LastConfirmedQuestion = i
-		checkpoint.HasConfirmedQuestion = true
-		if err = activity.saveUnitCheckpoint(checkpoint); err != nil {
-			return unfinishedTaskError(fmt.Errorf("考试保存成功但检查点更新失败: %w", err))
-		}
 		if err = exam.ApplySubmitResponse(responseBody); err != nil {
-			return unfinishedTaskError(err)
+			return noCardRefresh(err)
 		}
 		activity.log(fmt.Sprintf("[%s][考试][%s] 第 %d/%d 题已保存", course.CourseName, exam.Name, i+1, exam.QuestionTotal))
 		if i+1 < exam.QuestionTotal && !sleepContextForExam(ctx, randomDelay(3, 10)) {
@@ -182,22 +121,14 @@ func (activity *XXTActivity) executeExam(ctx context.Context, session *workerSes
 		}
 	}
 	if saveOnly {
-		return activity.clearUnitCheckpoint(unitID)
+		return nil
 	}
-	checkpoint.Stage = "submitting"
-	checkpoint.PendingWrite = true
-	if err := activity.saveUnitCheckpoint(checkpoint); err != nil {
-		return unfinishedTaskError(err)
-	}
+	stage = "submitting"
 	responseBody, err := retryEncWrite(ctx, &encRetries, func() (string, error) {
 		return exam.FinalSubmitContext(ctx, session.remoteSession)
 	}, func() error {
 		if err := recoverEncSession(); err != nil {
 			return err
-		}
-		checkpoint.PendingWrite = true
-		if err := activity.saveUnitCheckpoint(checkpoint); err != nil {
-			return unfinishedTaskError(err)
 		}
 		return nil
 	})
@@ -205,5 +136,5 @@ func (activity *XXTActivity) executeExam(ctx context.Context, session *workerSes
 		return handleWriteError(err)
 	}
 	activity.log(fmt.Sprintf("[%s][考试][%s] 交卷结果: %s", course.CourseName, exam.Name, summarizeRemoteResponse(responseBody, nil)))
-	return activity.clearUnitCheckpoint(unitID)
+	return nil
 }

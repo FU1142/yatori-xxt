@@ -85,7 +85,6 @@ func taskPointFromIframe(node *html.Node, classID string, card aggregation.Card,
 		IsTaskPoint:  isTaskPoint,
 		Completed:    taskPointCompletion(data, property),
 	}
-	point.Runnable = TaskPointRunnable(point)
 	return point
 }
 

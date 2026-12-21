@@ -14,10 +14,7 @@ import (
 )
 
 func testAIActivity(url string) *XXTActivity {
-	return &XXTActivity{AIProviders: func() []config.AIProviderConfig {
-		zero := 0
-		return []config.AIProviderConfig{{Enabled: true, Name: "test", BaseURL: url, APIKey: "key", Model: "model", TimeoutSeconds: 1, RetryCount: &zero}}
-	}}
+	return &XXTActivity{Settings: config.AppConfig{AIBaseURL: url, AIProtocol: config.Responses, AIKey: "key", AIModel: "model"}}
 }
 
 func TestChapterExternalAISuccessAndFallback(t *testing.T) {
@@ -53,7 +50,7 @@ func TestChapterExternalAISuccessAndFallback(t *testing.T) {
 	}
 }
 
-func TestChapterExternalAIValidationFailureLogsFullResponse(t *testing.T) {
+func TestChapterExternalAIValidationFailureDoesNotLogResponseBody(t *testing.T) {
 	const body = `{"output_text":"not-json token=raw-value"}`
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write([]byte(body))
@@ -72,7 +69,10 @@ func TestChapterExternalAIValidationFailureLogsFullResponse(t *testing.T) {
 		t.Fatal(err)
 	}
 	text := strings.Join(logs, "\n")
-	for _, want := range []string{"qid=qid-2 provider=test", "attempt=1 http=200 parse_limit_exceeded=false body=" + body, "外部 AI 回复不是 JSON 字符串数组"} {
+	if strings.Contains(text, "token=raw-value") {
+		t.Fatal("raw AI value in logs")
+	}
+	for _, want := range []string{"qid=qid-2", "外部 AI 回复不是 JSON 字符串数组"} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("missing diagnostic %q: %s", want, text)
 		}

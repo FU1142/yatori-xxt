@@ -4,7 +4,6 @@ import (
 	"errors"
 	"github.com/yatori-dev/yatori-xxt/internal/model"
 	"gorm.io/gorm"
-	"time"
 )
 
 func SqliteInit(dbPath string) (result *gorm.DB, err error) {
@@ -24,9 +23,7 @@ func SqliteInit(dbPath string) (result *gorm.DB, err error) {
 	sqlDB.SetMaxOpenConns(1)
 	sqlDB.SetMaxIdleConns(1)
 	err = db.AutoMigrate(
-		&model.AccountPO{},
-		&model.TaskPO{},
-		&model.TaskPointCompletionPO{},
+		&model.AccountPO{}, &model.CookiePO{},
 		&model.SettingPO{},
 	)
 	if err != nil {
@@ -38,8 +35,5 @@ func SqliteInit(dbPath string) (result *gorm.DB, err error) {
 		return nil, err
 	}
 
-	sqlDB.SetMaxIdleConns(10)
-	sqlDB.SetMaxOpenConns(50)
-	sqlDB.SetConnMaxLifetime(time.Hour)
 	return db, nil
 }

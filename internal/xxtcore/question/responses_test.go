@@ -11,6 +11,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/yatori-dev/yatori-xxt/internal/config"
 )
 
 func TestNormalizeResponsesURL(t *testing.T) {
@@ -26,7 +28,7 @@ func TestNormalizeResponsesURL(t *testing.T) {
 		"https://example.com/api":              "https://example.com/api/v1/responses",
 	}
 	for input, want := range tests {
-		got, err := NormalizeResponsesURL(input)
+		got, err := NormalizeAIURL(input, config.Responses)
 		if err != nil || got != want {
 			t.Errorf("NormalizeResponsesURL(%q) = %q, %v; want %q", input, got, err, want)
 		}
@@ -49,9 +51,9 @@ func TestChatWithResponsesUsesRequestAndNestedContent(t *testing.T) {
 	}))
 	defer server.Close()
 
-	got, err := chatWithAutoProtocol(context.Background(), ResponsesProvider{BaseURL: server.URL, APIKey: "secret", Model: "model", TimeoutSeconds: 2}, AIChatMessages{Messages: []Message{{Role: "user", Content: "题目"}}}, nil)
+	got, err := Chat(context.Background(), config.AppConfig{AIBaseURL: server.URL, AIKey: "secret", AIModel: "model", AIProtocol: config.Responses}, AIChatMessages{Messages: []Message{{Role: "user", Content: "题目"}}})
 	if err != nil {
-		t.Fatalf("chatWithAutoProtocol() error = %v", err)
+		t.Fatalf("Chat() error = %v", err)
 	}
 	if got != "第一段\n第二段" || gotAuth != "Bearer secret" {
 		t.Fatalf("response = %q auth = %q", got, gotAuth)
@@ -79,7 +81,7 @@ func TestChatWithResponsesSupportsChatCompletions(t *testing.T) {
 	defer server.Close()
 
 	messages := AIChatMessages{Messages: []Message{{Role: "user", Content: "题目"}}}
-	got, err := chatWithAutoProtocol(context.Background(), ResponsesProvider{BaseURL: server.URL + "/v1/chat/completions", APIKey: "key", Model: "model"}, messages, nil)
+	got, err := Chat(context.Background(), config.AppConfig{AIBaseURL: server.URL + "/v1/chat/completions", AIKey: "key", AIModel: "model", AIProtocol: config.ChatCompletions}, messages)
 	if err != nil || got != "chat result" {
 		t.Fatalf("got=%q err=%v", got, err)
 	}
@@ -99,107 +101,40 @@ func TestChatCompletionsParsesTextContentParts(t *testing.T) {
 	}
 }
 
-func TestChatWithResponsesRetriesAndValidates(t *testing.T) {
-	var calls atomic.Int32
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if calls.Add(1) == 1 {
-			w.WriteHeader(http.StatusBadGateway)
-			return
+func TestExplicitProtocolNoFallbackOrRedirect(t *testing.T) {
+	for _, status := range []int{404, 302, 500} {
+		var calls atomic.Int32
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path != "/v1/chat/completions" || r.Header.Get("Authorization") != "" {
+				t.Errorf("unexpected request path %s", r.URL.Path)
+			}
+			calls.Add(1)
+			w.Header().Set("Location", "/v1/responses")
+			w.WriteHeader(status)
+		}))
+		_, err := Chat(t.Context(), config.AppConfig{AIBaseURL: server.URL + "/v1/responses", AIProtocol: config.ChatCompletions, AIModel: "m"}, AIChatMessages{})
+		server.Close()
+		if err == nil || calls.Load() != 1 {
+			t.Fatalf("status=%d calls=%d err=%v", status, calls.Load(), err)
 		}
-		_, _ = w.Write([]byte(`{"output_text":"ok"}`))
-	}))
-	defer server.Close()
-	var validated string
-	var traces []ResponsesAttempt
-	got, err := ChatWithResponsesPoolObserved(context.Background(), []ResponsesProvider{{BaseURL: server.URL + "/v1/responses", APIKey: "key", Model: "m", RetryCount: 1}}, AIChatMessages{}, func(value string) error {
-		validated = value
-		return nil
-	}, func(attempt ResponsesAttempt) {
-		traces = append(traces, attempt)
-	})
-	if err != nil || got != "ok" || validated != "ok" || calls.Load() != 2 {
-		t.Fatalf("got=%q err=%v validated=%q calls=%d", got, err, validated, calls.Load())
-	}
-	if len(traces) != 2 || traces[0].Number != 1 || traces[0].Error == "" || traces[1].Number != 2 || traces[1].ResponseBody != `{"output_text":"ok"}` || traces[1].Error != "" {
-		t.Fatalf("retry traces=%#v", traces)
 	}
 }
 
-func TestChatWithResponsesPoolObservedPreservesAttemptBodies(t *testing.T) {
-	var traces []ResponsesAttempt
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.WriteHeader(http.StatusBadGateway)
-		_, _ = w.Write([]byte(`{"error":"完整错误响应"}`))
-	}))
-	defer server.Close()
-	_, err := ChatWithResponsesPoolObserved(context.Background(), []ResponsesProvider{{Name: "provider-a", BaseURL: server.URL, APIKey: "key", Model: "model"}}, AIChatMessages{}, nil, func(attempt ResponsesAttempt) {
-		traces = append(traces, attempt)
-	})
-	if err == nil || len(traces) != 1 || traces[0].Endpoint != server.URL+"/v1/responses" || traces[0].StatusCode != http.StatusBadGateway || traces[0].ResponseBody != `{"error":"完整错误响应"}` || traces[0].Error == "" {
-		t.Fatalf("err=%v traces=%#v", err, traces)
-	}
-}
-
-func TestResponsesObservedPreservesLargeAndPartialResponseBodies(t *testing.T) {
-	large := strings.Repeat("完整正文", 400000)
-	for _, tc := range []struct {
-		name    string
-		body    string
-		partial bool
-	}{
-		{name: "large", body: large},
-		{name: "partial", body: "已读取的完整部分", partial: true},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-				if tc.partial {
-					w.Header().Set("Content-Length", "1000")
-				}
-				w.WriteHeader(http.StatusBadGateway)
-				_, _ = w.Write([]byte(tc.body))
-			}))
-			defer server.Close()
-			var traces []ResponsesAttempt
-			_, err := ChatWithResponsesPoolObserved(context.Background(), []ResponsesProvider{{BaseURL: server.URL, APIKey: "key", Model: "m"}}, AIChatMessages{}, nil, func(attempt ResponsesAttempt) {
-				traces = append(traces, attempt)
-			})
-			if err == nil || len(traces) != 1 || traces[0].ResponseBody != tc.body || traces[0].Error == "" {
-				t.Fatalf("err=%v traceCount=%d body retained=%t", err, len(traces), len(traces) == 1 && traces[0].ResponseBody == tc.body)
+func TestRejectLargeAndPartialResponses(t *testing.T) {
+	for _, large := range []bool{true, false} {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if large {
+				_, _ = w.Write([]byte(strings.Repeat("x", 4<<20+1)))
+				return
 			}
-			if traces[0].ParseLimitExceeded != (len(tc.body) > 4<<20) {
-				t.Fatalf("parser limit marker = %t, body bytes=%d", traces[0].ParseLimitExceeded, len(tc.body))
-			}
-		})
-	}
-}
-
-func TestChatWithResponsesPoolFailsOverInOrder(t *testing.T) {
-	previousCursor := responsesCursor.Swap(0)
-	t.Cleanup(func() { responsesCursor.Store(previousCursor) })
-	var first, second atomic.Int32
-	failing := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		first.Add(1)
-		w.WriteHeader(http.StatusServiceUnavailable)
-	}))
-	defer failing.Close()
-	working := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		second.Add(1)
-		_, _ = w.Write([]byte(`{"output_text":"success"}`))
-	}))
-	defer working.Close()
-	providers := []ResponsesProvider{
-		{Name: "bad", BaseURL: failing.URL, APIKey: "a", Model: "a"},
-		{Name: "good", BaseURL: working.URL, APIKey: "b", Model: "b"},
-	}
-	var traces []ResponsesAttempt
-	got, err := ChatWithResponsesPoolObserved(context.Background(), providers, AIChatMessages{}, nil, func(attempt ResponsesAttempt) {
-		traces = append(traces, attempt)
-	})
-	if err != nil || got != "success" || first.Load() != 1 || second.Load() != 1 {
-		t.Fatalf("got=%q err=%v first=%d second=%d", got, err, first.Load(), second.Load())
-	}
-	if len(traces) != 2 || traces[0].Provider != "bad" || traces[0].Error == "" || traces[1].Provider != "good" || traces[1].Error != "" {
-		t.Fatalf("provider failover traces=%#v", traces)
+			w.Header().Set("Content-Length", "99")
+			_, _ = w.Write([]byte("partial"))
+		}))
+		_, err := Chat(t.Context(), config.AppConfig{AIBaseURL: server.URL, AIProtocol: config.Responses, AIModel: "m"}, AIChatMessages{})
+		server.Close()
+		if err == nil || (large && !strings.Contains(err.Error(), "4 MiB")) {
+			t.Fatalf("large=%t err=%v", large, err)
+		}
 	}
 }
 
@@ -216,8 +151,8 @@ func TestChatWithResponsesHonorsTimeout(t *testing.T) {
 	defer close(release)
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
 	defer cancel()
-	_, err := chatWithAutoProtocol(ctx, ResponsesProvider{BaseURL: server.URL, APIKey: "key", Model: "m", TimeoutSeconds: 1}, AIChatMessages{}, nil)
+	_, err := Chat(ctx, config.AppConfig{AIBaseURL: server.URL, AIKey: "key", AIModel: "m", AIProtocol: config.Responses}, AIChatMessages{})
 	if !errors.Is(err, context.DeadlineExceeded) {
-		t.Fatalf("chatWithAutoProtocol() error = %v, want context deadline exceeded", err)
+		t.Fatalf("Chat() error = %v, want context deadline exceeded", err)
 	}
 }

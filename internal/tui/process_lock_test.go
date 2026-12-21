@@ -14,7 +14,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/yatori-dev/yatori-xxt/internal/model"
 	"github.com/yatori-dev/yatori-xxt/internal/storage"
 )
 
@@ -36,7 +35,7 @@ func TestClientDatabaseExclusiveAcrossProcesses(t *testing.T) {
 	command := func(ctx context.Context) *exec.Cmd {
 		cmd := exec.CommandContext(ctx, os.Args[0], "-test.run=^TestClientDatabaseProcessHelper$")
 		cmd.Dir = directory
-		cmd.Env = append(os.Environ(), "YATORI_PROCESS_LOCK_TEST=client", "YATORI_CONFIG=")
+		cmd.Env = append(os.Environ(), "YATORI_PROCESS_LOCK_TEST=client")
 		cmd.WaitDelay = time.Second
 		return cmd
 	}
@@ -87,25 +86,12 @@ func TestClientDatabaseExclusiveAcrossProcesses(t *testing.T) {
 					t.Error(err)
 				}
 			})
-			row := model.TaskPO{ID: "existing-task", AccountID: "account", Status: model.TaskStatusRunning, AutoResume: true, ConfigSnapshotJSON: "{}"}
-			if err := db.Create(&row).Error; err != nil {
-				t.Fatal(err)
-			}
 			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 			contender := command(ctx)
 			output, err := contender.CombinedOutput()
 			cancel()
 			if err == nil || !bytes.Contains(output, []byte("数据库正由另一个客户端使用")) {
 				t.Fatalf("contender output = %s, error = %v", output, err)
-			}
-			if err := db.First(&row, "id = ?", row.ID).Error; err != nil {
-				t.Fatal(err)
-			}
-			if row.Status != model.TaskStatusRunning {
-				t.Fatalf("contender recovered the owner's task: %s", row.Status)
-			}
-			if err := db.Delete(&model.TaskPO{}, "id = ?", row.ID).Error; err != nil {
-				t.Fatal(err)
 			}
 			if exitMode == "kill" {
 				if err := owner.Process.Kill(); err != nil {

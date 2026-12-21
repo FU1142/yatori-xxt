@@ -36,7 +36,7 @@ func (activity *XXTActivity) runMediaTask(ctx context.Context, session *workerSe
 			return err
 		}
 		if refreshedPoint.Attachment == nil && refreshedPoint.JobID != "" {
-			return unfinishedTaskError(errors.New("刷新卡片未找到对应视频，无法确认完成"))
+			return noCardRefresh(errors.New("刷新卡片未找到对应视频，无法确认完成"))
 		}
 		if refreshedPoint.IsPassed || !refreshedPoint.IsJob || (refreshedPoint.Duration <= refreshedPoint.PlayTime && refreshedPoint.JobID == "" && refreshedPoint.Attachment == nil) {
 			activity.log(activity.taskPrefix(meta) + " 该视频非任务点或已完成，已自动跳过")
@@ -73,7 +73,7 @@ func (activity *XXTActivity) runMediaTask(ctx context.Context, session *workerSe
 		}
 		return runFromCard(card, enc)
 	}
-	if err == nil || prefetch.Card == nil || taskStateForError(err) != taskUnitRetryableFailed {
+	if err == nil || prefetch.Card == nil || !mayRefreshCard(err) {
 		return err
 	}
 	activity.log(activity.taskPrefix(meta) + " 缓存任务点失效，重新拉取一次")
@@ -92,7 +92,7 @@ func (activity *XXTActivity) executeMedia(ctx context.Context, session *workerSe
 		if err == nil {
 			err = errors.New(mediaName + "任务点解析失败")
 		}
-		return terminalTaskError(err)
+		return noCardRefresh(err)
 	}
 
 	playedSeconds := min(max(mediaPoint.PlayTime, 0), mediaPoint.Duration)
@@ -128,7 +128,7 @@ func (activity *XXTActivity) executeMedia(ctx context.Context, session *workerSe
 				activity.log(activity.taskPrefix(meta) + " 提交学时接口访问异常: " + err.Error())
 				riskRetries++
 				if riskRetries > 8 {
-					return unfinishedTaskError(err)
+					return noCardRefresh(err)
 				}
 				if playedSeconds < mediaPoint.Duration {
 					playedSeconds = min(mediaPoint.Duration, playedSeconds+reportIntervalSeconds)
@@ -144,13 +144,13 @@ func (activity *XXTActivity) executeMedia(ctx context.Context, session *workerSe
 					continue
 				}
 				if faceAttempted {
-					return terminalTaskError(err)
+					return noCardRefresh(err)
 				}
 				faceAttempted = true
 				_, _, _, successEnc, passErr := passFacePCAction(ctx, session.remoteSession, mediaPoint.CourseID, mediaPoint.ClassID, mediaPoint.Cpi, fmt.Sprintf("%d", mediaPoint.KnowledgeID), mediaPoint.Enc, mediaPoint.JobID, mediaPoint.ObjectID, mediaPoint.Mid, mediaPoint.RandomCaptureTime)
 				if passErr != nil {
 					activity.log(activity.taskPrefix(meta) + " 档案人脸校验失败: " + passErr.Error())
-					return terminalTaskError(passErr)
+					return noCardRefresh(passErr)
 				} else {
 					mediaPoint.VideoFaceCaptureEnc = successEnc
 					activity.log(activity.taskPrefix(meta) + " 档案人脸校验通过")
@@ -162,7 +162,7 @@ func (activity *XXTActivity) executeMedia(ctx context.Context, session *workerSe
 			case strings.Contains(err.Error(), "failed to fetch video, status code: 404"):
 				notFoundFailures++
 				if notFoundFailures >= 3 {
-					return terminalTaskError(err)
+					return noCardRefresh(err)
 				}
 				if !sleepContextForVideo(ctx, 10*time.Second) {
 					return ctx.Err()
@@ -174,7 +174,7 @@ func (activity *XXTActivity) executeMedia(ctx context.Context, session *workerSe
 				}
 				transientRetries++
 				if transientRetries > 8 {
-					return unfinishedTaskError(err)
+					return noCardRefresh(err)
 				}
 				if isTransientMediaError(err) {
 					activity.log(activity.taskPrefix(meta) + " 提交学时暂时失败，继续推进播放: " + summarizeRemoteResponse(progressResponseBody, err))
@@ -202,9 +202,9 @@ func (activity *XXTActivity) executeMedia(ctx context.Context, session *workerSe
 					}
 					continue
 				}
-				return terminalTaskError(fmt.Errorf("视频学时响应解析失败: %w; body=%s", decodeErr, progressResponseBody))
+				return noCardRefresh(fmt.Errorf("视频学时响应解析失败: %w; body=%s", decodeErr, progressResponseBody))
 			}
-			return terminalTaskError(errors.New("提交学时响应缺少 isPassed"))
+			return noCardRefresh(errors.New("提交学时响应缺少 isPassed"))
 		}
 		if *progressResponse.IsPassed {
 			activity.log(activity.taskPrefix(meta) + " 提交成功，任务点已完成")
@@ -213,7 +213,7 @@ func (activity *XXTActivity) executeMedia(ctx context.Context, session *workerSe
 		if progressResponse.OutTimeMsg == "观看时长超过阈值" {
 			activity.log(activity.taskPrefix(meta) + " 观看时长超过阈值，已直接提交")
 			if outTimeRetries >= 1 {
-				return unfinishedTaskError(fmt.Errorf("过超提交失败: %w", errVideoOutTime))
+				return noCardRefresh(fmt.Errorf("过超提交失败: %w", errVideoOutTime))
 			}
 			outTimeRetries++
 			if !sleepContextForVideo(ctx, 15*time.Second) {
@@ -236,7 +236,7 @@ func (activity *XXTActivity) executeMedia(ctx context.Context, session *workerSe
 			}
 			if finishRetries >= 10 {
 				activity.log(activity.taskPrefix(meta) + " 视频末尾提交已用尽，任务点未确认完成")
-				return unfinishedTaskError(errVideoUnconfirmed)
+				return noCardRefresh(errVideoUnconfirmed)
 			}
 			finishRetries++
 			if !sleepContextForVideo(ctx, 5*time.Second) {

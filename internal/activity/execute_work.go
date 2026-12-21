@@ -12,32 +12,25 @@ import (
 	xuexitongApi "github.com/yatori-dev/yatori-xxt/internal/xxtcore/api"
 )
 
-func (activity *XXTActivity) runCourseWorkWithExecutor(ctx context.Context, executor *taskExecutor, course *aggregation.Course, state runProgressState) (any, error) {
-	value, err := executor.do(ctx, course, func(jobCtx context.Context, worker *workerSession) (any, error) {
-		return aggregation.ListWorksContext(jobCtx, worker.remoteSession, *course)
-	})
+func (activity *XXTActivity) listWorks(ctx context.Context, worker *workerSession, course *aggregation.Course) (scanResult, error) {
+	items, err := aggregation.ListWorksContext(ctx, worker.remoteSession, *course)
 	if err != nil {
-		activity.logCourse(course, "拉取课程作业列表失败: "+err.Error())
-		state.total++
-		state.failed++
-		return state, nil
+		return scanResult{}, fmt.Errorf("拉取课程作业列表失败: %w", err)
 	}
-	works := value.([]aggregation.Work)
-	units := make([]taskUnit, 0, len(works))
-	seen := map[string]struct{}{}
-	for i := range works {
-		work := works[i]
-		itemID := coursepkg.WorkID(course.Key, work)
-		if !activity.allowsItem(course.Key, itemID) {
-			continue
-		}
-		seen[itemID] = struct{}{}
-		unit := taskUnit{Key: itemID, Meta: taskMeta{ItemID: itemID, CourseKey: course.Key, CourseName: course.CourseName, Kind: "课程作业", Title: work.Name}, Run: func(jobCtx context.Context, worker *workerSession) error {
-			return activity.executeCourseWork(jobCtx, worker, course, &work)
-		}}
-		units = append(units, activity.prepareListedUnit(course, unit, work.Status, coursepkg.WorkRunnable(work)))
+	var result scanResult
+	for _, item := range items {
+		id := coursepkg.WorkID(course.Key, item)
+		result.units = append(result.units, taskUnit{Meta: taskMeta{ItemID: id, CourseName: course.CourseName, Kind: "课程作业", Title: item.Name}, Run: func(ctx context.Context, worker *workerSession) error {
+			if remoteTaskWriteStatusConfirmed(item.Status) {
+				return nil
+			}
+			if !coursepkg.WorkRunnable(item) {
+				return fmt.Errorf("无法处理，学习通状态: %s", item.Status)
+			}
+			return activity.executeCourseWork(ctx, worker, course, &item)
+		}})
 	}
-	return activity.runListedUnits(ctx, executor, course, "课程作业", units, seen, state)
+	return result, nil
 }
 
 const (
@@ -47,58 +40,26 @@ const (
 )
 
 func (activity *XXTActivity) executeCourseWork(ctx context.Context, session *workerSession, course *aggregation.Course, work *aggregation.Work) error {
-	if err := activity.coursesCustom().ValidateSubmitStrategies(); err != nil {
-		return terminalTaskError(err)
+	if err := activity.Batch.ValidateSubmitStrategies(); err != nil {
+		return noCardRefresh(err)
 	}
-	unitID := coursepkg.WorkID(course.Key, *work)
-	checkpoint, hasCheckpoint := activity.unitCheckpoint(unitID)
-	if hasCheckpoint && checkpoint.PendingWrite {
-		if checkpoint.Stage != "submitting" {
-			return unfinishedTaskError(errors.New("作业逐题保存结果待确认，已停止自动重放"))
-		}
-		confirmed, checkErr := confirmRemoteWorkWrite(ctx, session.remoteSession, course, work)
-		if confirmed {
-			return activity.clearUnitCheckpoint(unitID)
-		}
-		if checkErr != nil {
-			return unfinishedTaskError(fmt.Errorf("待确认作业写入的远端状态查询失败: %w", checkErr))
-		}
-		return unfinishedTaskError(errors.New("作业写入结果待确认，已停止自动重放"))
-	}
-	if !hasCheckpoint {
-		checkpoint = UnitExecutionCheckpoint{UnitID: unitID, Kind: "work", Stage: "entering"}
-		if err := activity.saveUnitCheckpoint(checkpoint); err != nil {
-			return unfinishedTaskError(fmt.Errorf("保存作业检查点失败，已阻止处理: %w", err))
-		}
-	}
-	forceSubmit := shouldForceSubmitWorkBeforeDeadline(work, activity.coursesCustom())
-	saveOnly := !shouldSubmitAnsweredQuestion(activity.workAutoSubmit()) && !forceSubmit
+	forceSubmit := shouldForceSubmitWorkBeforeDeadline(work, activity.Batch)
+	saveOnly := !shouldSubmitAnsweredQuestion(activity.Batch.WorkAutoSubmit) && !forceSubmit
 	if saveOnly {
 		if err := aggregation.OpenWorkForSaveContext(ctx, session.remoteSession, work); err != nil {
 			if strings.Contains(err.Error(), "已过时效") {
-				return terminalTaskError(fmt.Errorf("作业已过时效，未完成: %w", err))
+				return noCardRefresh(fmt.Errorf("作业已过时效，未完成: %w", err))
 			}
 			return err
 		}
 	} else if err := aggregation.OpenWorkContext(ctx, session.remoteSession, work); err != nil {
 		if strings.Contains(err.Error(), "已过时效") {
-			return terminalTaskError(fmt.Errorf("作业已过时效，未完成: %w", err))
+			return noCardRefresh(fmt.Errorf("作业已过时效，未完成: %w", err))
 		}
 		return err
 	}
-	if checkpoint.HasConfirmedQuestion && checkpoint.AnswerID != work.AnswerId {
-		return unfinishedTaskError(errors.New("作业答题记录已变化，不能安全续跑"))
-	}
-	checkpoint.AnswerID = work.AnswerId
-	checkpoint.Stage = "answering"
-	if err := activity.saveUnitCheckpoint(checkpoint); err != nil {
-		return unfinishedTaskError(fmt.Errorf("保存作业答题记录检查点失败，已阻止写入: %w", err))
-	}
 	if work.QuestionTotal <= 0 {
-		return unfinishedTaskError(errors.New("作业无题目，无法确认完成"))
-	}
-	if checkpoint.HasConfirmedQuestion && checkpoint.LastConfirmedQuestion >= work.QuestionTotal-1 {
-		return activity.clearUnitCheckpoint(unitID)
+		return noCardRefresh(errors.New("作业无题目，无法确认完成"))
 	}
 	if err := validateRemoteQuestionTotal("作业", work.QuestionTotal); err != nil {
 		return err
@@ -107,9 +68,6 @@ func (activity *XXTActivity) executeCourseWork(ctx context.Context, session *wor
 	for i := 0; i < work.QuestionTotal; i++ {
 		if err := ctx.Err(); err != nil {
 			return err
-		}
-		if checkpoint.HasConfirmedQuestion && i <= checkpoint.LastConfirmedQuestion {
-			continue
 		}
 		question, err := work.FetchWorkQuestionContext(ctx, session.remoteSession, i)
 		if err != nil {
@@ -124,26 +82,8 @@ func (activity *XXTActivity) executeCourseWork(ctx context.Context, session *wor
 			activity.log(fmt.Sprintf("[%s][课程作业][%s] 作业即将截止，强制提交模式已启用", course.CourseName, work.Name))
 		}
 
-		submit := (shouldSubmitAnsweredQuestion(activity.workAutoSubmit()) || forceSubmit) && i == work.QuestionTotal-1
+		submit := (shouldSubmitAnsweredQuestion(activity.Batch.WorkAutoSubmit) || forceSubmit) && i == work.QuestionTotal-1
 		actionName := submitActionName("作业", submit)
-		writeCheckpoint := checkpoint
-		writeCheckpoint.Stage = "saving"
-		writeCheckpoint.QuestionIndex = i
-		writeCheckpoint.PendingWrite = true
-		if submit {
-			writeCheckpoint.Stage = "submitting"
-		}
-		if err := activity.saveUnitCheckpoint(writeCheckpoint); err != nil {
-			return unfinishedTaskError(fmt.Errorf("保存作业写入检查点失败，已阻止请求: %w", err))
-		}
-		clearPending := func() error {
-			writeCheckpoint.PendingWrite = false
-			writeCheckpoint.Stage = "answering"
-			if err := activity.saveUnitCheckpoint(writeCheckpoint); err != nil {
-				return unfinishedTaskError(fmt.Errorf("作业明确失败后清理检查点失败: %w", err))
-			}
-			return nil
-		}
 		activity.log(fmt.Sprintf("[%s][课程作业][%s] 第 %d 题保存", course.CourseName, work.Name, i+1))
 		answerResponseBody, err := retryEncWrite(ctx, &encRetries, func() (string, error) {
 			response, err := submitWorkQuestionWithCaptcha(ctx,
@@ -156,9 +96,6 @@ func (activity *XXTActivity) executeCourseWork(ctx context.Context, session *wor
 				})
 			return response.Body, err
 		}, func() error {
-			if err := clearPending(); err != nil {
-				return err
-			}
 			activity.log(fmt.Sprintf("[%s][课程作业][%s] 第 %d 题%s响应 enc error，清会话重登并重试 %d/%d", course.CourseName, work.Name, i+1, actionName, encRetries, maxEncReloginRetries))
 			if err := refreshWorkAfterEncError(ctx, session, course, work); err != nil {
 				return err
@@ -171,46 +108,24 @@ func (activity *XXTActivity) executeCourseWork(ctx context.Context, session *wor
 				return err
 			}
 			question = freshQuestion
-			writeCheckpoint.PendingWrite = true
-			writeCheckpoint.Stage = "saving"
-			if submit {
-				writeCheckpoint.Stage = "submitting"
-			}
-			if err := activity.saveUnitCheckpoint(writeCheckpoint); err != nil {
-				return unfinishedTaskError(err)
-			}
 			return nil
 		})
 		if err != nil {
 			if errors.Is(err, xuexitongApi.ErrRemoteWriteOutcomeUnknown) {
-				return unfinishedTaskError(fmt.Errorf("第 %d 题写入结果待确认，已停止自动重放: %w", i+1, err))
-			}
-			if clearErr := clearPending(); clearErr != nil {
-				return clearErr
+				return noCardRefresh(fmt.Errorf("第 %d 题写入结果待确认，已停止自动重放: %w", i+1, err))
 			}
 			return fmt.Errorf("第 %d 题%s失败: %w", i+1, actionName, err)
 		}
 		success, decodeErr := decodeSubmitSuccess(answerResponseBody, !submit)
 		if decodeErr != nil {
-			return unfinishedTaskError(fmt.Errorf("%w: 第 %d 题%s响应无法确认: %v", xuexitongApi.ErrRemoteWriteOutcomeUnknown, i+1, actionName, decodeErr))
+			return noCardRefresh(fmt.Errorf("%w: 第 %d 题%s响应无法确认: %v", xuexitongApi.ErrRemoteWriteOutcomeUnknown, i+1, actionName, decodeErr))
 		}
 		if !success {
-			if clearErr := clearPending(); clearErr != nil {
-				return clearErr
-			}
 			return fmt.Errorf("第 %d 题%s失败: %s", i+1, actionName, answerResponseBody)
-		}
-		checkpoint = writeCheckpoint
-		checkpoint.Stage = "answering"
-		checkpoint.PendingWrite = false
-		checkpoint.LastConfirmedQuestion = i
-		checkpoint.HasConfirmedQuestion = true
-		if err := activity.saveUnitCheckpoint(checkpoint); err != nil {
-			return unfinishedTaskError(fmt.Errorf("作业写入已返回但检查点更新失败，结果待确认: %w", err))
 		}
 		activity.log(fmt.Sprintf("[%s][课程作业][%s] 第 %d/%d 题%s结果: %s", course.CourseName, work.Name, i+1, work.QuestionTotal, actionName, summarizeRemoteResponse(answerResponseBody, nil)))
 	}
-	return activity.clearUnitCheckpoint(unitID)
+	return nil
 }
 
 func submitWorkQuestionWithCaptcha(ctx context.Context, submit func() (xuexitongApi.WorkSubmitResponse, error), passCaptcha func() error) (xuexitongApi.WorkSubmitResponse, error) {
@@ -225,18 +140,4 @@ func submitWorkQuestionWithCaptcha(ctx context.Context, submit func() (xuexitong
 		return response, fmt.Errorf("图片验证码识别或校验失败: %w", err)
 	}
 	return submit()
-}
-
-func confirmRemoteWorkWrite(ctx context.Context, remoteSession *xuexitongApi.Session, course *aggregation.Course, work *aggregation.Work) (bool, error) {
-	items, err := aggregation.ListWorksContext(ctx, remoteSession, *course)
-	if err != nil {
-		return false, err
-	}
-	wantID := coursepkg.WorkID(course.Key, *work)
-	for _, item := range items {
-		if coursepkg.WorkID(course.Key, item) == wantID {
-			return remoteTaskWriteStatusConfirmed(item.Status), nil
-		}
-	}
-	return false, nil
 }

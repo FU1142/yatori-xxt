@@ -297,7 +297,7 @@ func newSessionTestAccountService(t *testing.T) *accountpkg.Service {
 			t.Errorf("close db: %v", err)
 		}
 	})
-	if err := db.AutoMigrate(&model.AccountPO{}); err != nil {
+	if err := db.AutoMigrate(&model.AccountPO{}, &model.CookiePO{}); err != nil {
 		t.Fatalf("migrate db: %v", err)
 	}
 	return accountpkg.NewService(db)

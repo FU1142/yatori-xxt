@@ -3,214 +3,63 @@ package config
 import (
 	"errors"
 	"fmt"
-	"os"
+	"net/url"
+	"strconv"
 	"strings"
-
-	"github.com/spf13/viper"
-	"github.com/yatori-dev/yatori-xxt/internal/xxtcore/question"
 )
 
-const appConfigPath = "config.toml"
-const appConfigEnv = "YATORI_CONFIG"
+const (
+	MaxWorkerCount  = 32
+	ChatCompletions = "chat_completions"
+	Responses       = "responses"
+)
 
 type AppConfig struct {
-	App          AppInfoConfig      `mapstructure:"app"`
-	Task         TaskConfig         `mapstructure:"task"`
-	AI           AIConfig           `mapstructure:"ai"`
-	QuestionBank QuestionBankConfig `mapstructure:"question_bank"`
+	WorkerCount     int
+	QuestionBankURL string
+	AIBaseURL       string
+	AIKey           string
+	AIModel         string
+	AIProtocol      string
 }
 
-type TaskConfig struct {
-	WorkerCount int `mapstructure:"worker_count" json:"workerCount" toml:"worker_count"`
+func DefaultAppConfig() AppConfig {
+	return AppConfig{WorkerCount: DefaultWorkerCount, AIProtocol: ChatCompletions}
 }
 
-func (c TaskConfig) EffectiveWorkerCount() int {
-	if c.WorkerCount <= 0 {
-		return DefaultWorkerCount
+func (cfg AppConfig) Validate() error {
+	if cfg.WorkerCount < 1 || cfg.WorkerCount > MaxWorkerCount {
+		return fmt.Errorf("并发数应为 1 到 %d", MaxWorkerCount)
 	}
-	return c.WorkerCount
-}
-
-type AIConfig struct {
-	Providers []AIProviderConfig `mapstructure:"providers" json:"providers" toml:"providers"`
-}
-
-type AIProviderConfig struct {
-	Enabled        bool   `mapstructure:"enabled" json:"enabled" toml:"enabled"`
-	Name           string `mapstructure:"name" json:"name" toml:"name"`
-	BaseURL        string `mapstructure:"base_url" json:"baseUrl" toml:"base_url"`
-	APIKey         string `mapstructure:"api_key" json:"apiKey" toml:"api_key"`
-	Model          string `mapstructure:"model" json:"model" toml:"model"`
-	TimeoutSeconds int    `mapstructure:"timeout_seconds" json:"timeoutSeconds" toml:"timeout_seconds"`
-	RetryCount     *int   `mapstructure:"retry_count" json:"retryCount" toml:"retry_count"`
-}
-
-func (provider AIProviderConfig) EffectiveRetryCount() int {
-	if provider.RetryCount == nil {
-		return 2
+	if cfg.QuestionBankURL != "" && !validHTTPURL(cfg.QuestionBankURL) {
+		return errors.New("题库地址必须是有效的 HTTP 或 HTTPS URL")
 	}
-	return *provider.RetryCount
-}
-
-type AppInfoConfig struct {
-	Version string `mapstructure:"version"`
-}
-
-func LoadAppConfig() (AppConfig, error) {
-	path := strings.TrimSpace(os.Getenv(appConfigEnv))
-	if path == "" {
-		path = appConfigPath
-	} else if _, err := os.Stat(path); err != nil {
-		return AppConfig{}, fmt.Errorf("%s 指定的配置文件不可用: %w", appConfigEnv, err)
+	if cfg.AIProtocol != Responses && cfg.AIProtocol != ChatCompletions {
+		return errors.New("AI 协议仅支持 Chat Completions 和 Responses")
 	}
-	return loadAppConfigFile(path)
-}
-
-func loadAppConfigFile(path string) (AppConfig, error) {
-	if err := ensureAppConfigFile(path); err != nil {
-		return AppConfig{}, err
-	}
-	return readAppConfigFile(path)
-}
-
-func readAppConfigFile(path string) (AppConfig, error) {
-	v := viper.New()
-	v.SetConfigFile(path)
-	v.SetConfigType("toml")
-	setAppDefaults(v)
-
-	if err := v.ReadInConfig(); err != nil {
-		return AppConfig{}, err
-	}
-	var cfg AppConfig
-	if err := v.Unmarshal(&cfg); err != nil {
-		return AppConfig{}, err
-	}
-	normalizeAppConfig(&cfg)
-	return cfg, validateAppConfig(cfg)
-}
-
-func setAppDefaults(v *viper.Viper) {
-	defaults := defaultAppConfig()
-	v.SetDefault("app.version", defaults.App.Version)
-	v.SetDefault("task.worker_count", defaults.Task.WorkerCount)
-	v.SetDefault("ai.providers", defaults.AI.Providers)
-	v.SetDefault("question_bank.endpoints", defaults.QuestionBank.Endpoints)
-	v.SetDefault("question_bank.api_key", defaults.QuestionBank.APIKey)
-	v.SetDefault("question_bank.timeout_seconds", defaults.QuestionBank.TimeoutSeconds)
-	v.SetDefault("question_bank.retry_count", defaults.QuestionBank.EffectiveRetryCount())
-}
-
-func defaultAppConfig() AppConfig {
-	return AppConfig{
-		App:          AppInfoConfig{Version: "dev"},
-		Task:         TaskConfig{WorkerCount: DefaultWorkerCount},
-		AI:           AIConfig{Providers: []AIProviderConfig{}},
-		QuestionBank: defaultQuestionBankConfig(),
-	}
-}
-
-func ensureAppConfigFile(path string) error {
-	if _, err := os.Stat(path); err == nil {
-		return nil
-	} else if !errors.Is(err, os.ErrNotExist) {
-		return err
-	}
-	file, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
-	if errors.Is(err, os.ErrExist) {
+	if cfg.AIBaseURL == "" && cfg.AIModel == "" && cfg.AIKey == "" {
 		return nil
 	}
-	if err != nil {
-		return err
+	if !validHTTPURL(cfg.AIBaseURL) {
+		return errors.New("AI 地址必须是有效的 HTTP 或 HTTPS URL")
 	}
-	_, writeErr := file.WriteString(defaultAppConfigTOML())
-	return errors.Join(writeErr, file.Close())
-}
-
-func normalizeAppConfig(cfg *AppConfig) {
-	defaults := defaultAppConfig()
-	cfg.App.Version = strings.TrimSpace(cfg.App.Version)
-	if cfg.Task.WorkerCount == 0 {
-		cfg.Task.WorkerCount = DefaultWorkerCount
+	if strings.TrimSpace(cfg.AIModel) == "" {
+		return errors.New("请填写 AI 模型")
 	}
-	normalizeQuestionBankConfig(&cfg.QuestionBank)
-	for i := range cfg.AI.Providers {
-		provider := &cfg.AI.Providers[i]
-		provider.Name = strings.TrimSpace(provider.Name)
-		provider.BaseURL = strings.TrimSpace(provider.BaseURL)
-		provider.APIKey = strings.TrimSpace(provider.APIKey)
-		provider.Model = strings.TrimSpace(provider.Model)
-		if provider.TimeoutSeconds == 0 {
-			provider.TimeoutSeconds = 60
-		}
-		if provider.RetryCount == nil {
-			retries := 2
-			provider.RetryCount = &retries
-		}
-	}
-	if cfg.App.Version == "" {
-		cfg.App.Version = defaults.App.Version
-	}
-}
-
-func validateAppConfig(cfg AppConfig) error {
-	if cfg.Task.WorkerCount < 1 {
-		return errors.New("task.worker_count 必须大于等于 1")
-	}
-	if err := validateQuestionBankConfig(cfg.QuestionBank); err != nil {
-		return err
-	}
-	providerNames := make(map[string]struct{}, len(cfg.AI.Providers))
-	for i, provider := range cfg.AI.Providers {
-		if !provider.Enabled {
-			continue
-		}
-		if provider.Name == "" || provider.BaseURL == "" || provider.APIKey == "" || provider.Model == "" {
-			return fmt.Errorf("ai.providers[%d] 启用时名称、base_url、api_key 和 model 不能为空", i)
-		}
-		name := strings.ToLower(provider.Name)
-		if _, exists := providerNames[name]; exists {
-			return fmt.Errorf("ai.providers 名称重复: %s", provider.Name)
-		}
-		providerNames[name] = struct{}{}
-		if _, err := question.NormalizeAIURL(provider.BaseURL, "auto"); err != nil {
-			return fmt.Errorf("ai.providers[%d].base_url 无效: %w", i, err)
-		}
-		if provider.TimeoutSeconds < 1 || provider.TimeoutSeconds > 600 {
-			return fmt.Errorf("ai.providers[%d].timeout_seconds 必须在 1 到 600 之间", i)
-		}
-		if retries := provider.EffectiveRetryCount(); retries < 0 || retries > 10 {
-			return fmt.Errorf("ai.providers[%d].retry_count 必须在 0 到 10 之间", i)
-		}
+	if strings.ContainsAny(cfg.AIKey, "\r\n") {
+		return errors.New("AI 密钥不能包含换行符")
 	}
 	return nil
 }
 
-func defaultAppConfigTOML() string {
-	defaults := defaultAppConfig()
-	return fmt.Sprintf(`# 应用信息
-[app]
-version = %q
-
-# 任务并发配置
-[task]
-# 默认 worker 并发数（可按任务显式覆盖）
-worker_count = %d
-
-# 外部 AI。题库未配置或查询失败时调用，失败后回退学习通 AI。
-[ai]
-providers = []
-
-# 外部题库（可选）。按 endpoints 顺序请求，未配置时直接跳过。
-[question_bank]
-endpoints = []
-api_key = ""
-timeout_seconds = 30
-# 首次请求之后的额外尝试次数；超时重试可能重复消耗查询额度。
-retry_count = 1
-
-`,
-		defaults.App.Version,
-		defaults.Task.WorkerCount,
-	)
+func validHTTPURL(raw string) bool {
+	u, err := url.Parse(raw)
+	if err != nil || u.Hostname() == "" || strings.Contains(u.Host, ",") || (u.Scheme != "http" && u.Scheme != "https") || u.User != nil || u.Fragment != "" || strings.ContainsAny(raw, " \t\n\r") {
+		return false
+	}
+	if port := u.Port(); port != "" {
+		n, err := strconv.ParseUint(port, 10, 16)
+		return err == nil && n > 0
+	}
+	return !strings.HasSuffix(u.Host, ":")
 }

@@ -14,8 +14,6 @@ import (
 	xxtapi "github.com/yatori-dev/yatori-xxt/internal/xxtcore/api"
 )
 
-var fetchJoinedCourseCatalog = pullJoinedCourseCatalogContext
-
 var fetchCourseList = func(ctx context.Context, cache *xxtapi.Session) (string, error) {
 	return cache.FetchCourseListContext(ctx, 1, nil)
 }
@@ -25,27 +23,10 @@ var fetchCourseCompletionStatus = func(ctx context.Context, cache *xxtapi.Sessio
 }
 
 func ListCoursesContext(ctx context.Context, cache *xxtapi.Session) ([]aggregation.Course, error) {
-	result, err := ListCoursesResultContext(ctx, cache)
-	if err != nil {
-		return nil, err
-	}
-	return result.Courses, nil
-}
-
-func ListCoursesResultContext(ctx context.Context, cache *xxtapi.Session) (CatalogResult, error) {
 	if cache == nil {
-		return CatalogResult{}, errors.New("学习通课程缓存为空")
+		return nil, errors.New("学习通课程缓存为空")
 	}
-	if ctx == nil {
-		ctx = context.Background()
-	}
-	status := CatalogSourceStatus{Joined: "failed"}
-	joined, joinedErr := fetchJoinedCourseCatalog(ctx, cache)
-	if joinedErr != nil {
-		return CatalogResult{}, joinedErr
-	}
-	status.Joined = "ok"
-	return CatalogResult{Courses: joined, SourceStatus: status}, nil
+	return pullJoinedCourseCatalogContext(ctx, cache)
 }
 
 func pullJoinedCourseCatalogContext(ctx context.Context, cache *xxtapi.Session) ([]aggregation.Course, error) {

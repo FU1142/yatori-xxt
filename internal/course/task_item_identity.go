@@ -66,3 +66,7 @@ func TaskPointRunnable(point TaskPoint) bool {
 		return false
 	}
 }
+
+func Normalize(value string) string {
+	return strings.TrimSpace(strings.ToLower(value))
+}

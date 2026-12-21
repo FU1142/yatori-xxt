@@ -55,28 +55,12 @@ func (s *Service) EnsureLearningAccountWithSession(input EnsureLearningAccountIn
 				if newIDErr != nil {
 					return newIDErr
 				}
-				password := ""
-				if input.Password != nil {
-					password = *input.Password
+				accountPO = model.AccountPO{ID: id.String(), AccountType: SupportedPlatform, Account: loginAccount}
+				if err := tx.Create(&accountPO).Error; err != nil {
+					return err
 				}
-				accountPO = model.AccountPO{
-					ID: id.String(), AccountType: SupportedPlatform,
-					Account: loginAccount, Password: password,
-					PlatformUserID: platformUserID, Name: input.Name,
-					AvatarURL: input.AvatarURL, SchoolName: input.SchoolName, CoursesCustomJSON: "{}",
-				}
-				if input.Cookies != nil {
-					cookies, encodeErr := encodeCookies(input.Cookies)
-					if encodeErr != nil {
-						return encodeErr
-					}
-					now := time.Now()
-					accountPO.SessionCookies = cookies
-					accountPO.SessionUpdatedAt = &now
-				}
-				return tx.Create(&accountPO).Error
 			}
-			if err != nil {
+			if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
 				return err
 			}
 		}
@@ -91,17 +75,15 @@ func (s *Service) EnsureLearningAccountWithSession(input EnsureLearningAccountIn
 			accountPO.PlatformUserID = platformUserID
 		}
 		if input.Cookies != nil {
-			cookies, encodeErr := encodeCookies(input.Cookies)
-			if encodeErr != nil {
-				return encodeErr
-			}
 			now := time.Now()
 			if accountPO.SessionUpdatedAt != nil && !now.After(*accountPO.SessionUpdatedAt) {
 				now = accountPO.SessionUpdatedAt.Add(time.Nanosecond)
 			}
-			updates["session_cookies"] = cookies
+			if err := replaceCookies(tx, accountPO.ID, input.Cookies); err != nil {
+				return err
+			}
 			updates["session_updated_at"] = &now
-			accountPO.SessionCookies = cookies
+
 			accountPO.SessionUpdatedAt = &now
 		}
 		if input.Name != "" && accountPO.Name != input.Name {
@@ -128,27 +110,46 @@ func (s *Service) EnsureLearningAccountWithSession(input EnsureLearningAccountIn
 
 func (s *Service) LoadLearningSession(accountID string) (model.AccountPO, []*http.Cookie, error) {
 	var accountPO model.AccountPO
-	if err := s.db.Where("id = ?", accountID).First(&accountPO).Error; err != nil {
-		return model.AccountPO{}, nil, err
+	var cookies []*http.Cookie
+	err := s.db.Transaction(func(tx *gorm.DB) error {
+		if err := tx.First(&accountPO, "id = ?", accountID).Error; err != nil {
+			return err
+		}
+		var rows []model.CookiePO
+		if err := tx.Where("account_id = ?", accountID).Order("position").Find(&rows).Error; err != nil {
+			return err
+		}
+		for _, r := range rows {
+			cookies = append(cookies, &http.Cookie{Name: r.Name, Value: r.Value, Path: r.Path, Domain: r.Domain, Expires: r.Expires, MaxAge: r.MaxAge, Secure: r.Secure, HttpOnly: r.HTTPOnly, SameSite: r.SameSite})
+		}
+		return nil
+	})
+	return accountPO, cookies, err
+}
+
+func replaceCookies(tx *gorm.DB, id string, cookies []*http.Cookie) error {
+	if err := tx.Where("account_id = ?", id).Delete(&model.CookiePO{}).Error; err != nil {
+		return err
 	}
-	cookies, err := decodeCookies(accountPO.SessionCookies)
-	if err != nil {
-		return model.AccountPO{}, nil, err
+	rows := make([]model.CookiePO, 0, len(cookies))
+	for i, c := range cookies {
+		if c == nil || strings.TrimSpace(c.Name) == "" {
+			return errors.New("账号会话缺少 Cookie 名称")
+		}
+		rows = append(rows, model.CookiePO{AccountID: id, Position: i, Name: c.Name, Value: c.Value, Domain: c.Domain, Path: c.Path, Expires: c.Expires, MaxAge: c.MaxAge, Secure: c.Secure, HTTPOnly: c.HttpOnly, SameSite: c.SameSite})
 	}
-	accountPO.SessionCookies = ""
-	return accountPO, cookies, nil
+	if len(rows) == 0 {
+		return nil
+	}
+	return tx.Create(&rows).Error
 }
 
 func (s *Service) UpdateLearningSession(accountID string, cookies []*http.Cookie, platformUserID string, expectedUpdatedAt *time.Time) error {
-	sessionCookies, err := encodeCookies(cookies)
-	if err != nil {
-		return err
-	}
 	updatedAt := time.Now()
 	if expectedUpdatedAt != nil && !updatedAt.After(*expectedUpdatedAt) {
 		updatedAt = expectedUpdatedAt.Add(time.Nanosecond)
 	}
-	updates := map[string]any{"session_cookies": sessionCookies, "session_updated_at": updatedAt}
+	updates := map[string]any{"session_updated_at": updatedAt}
 	if strings.TrimSpace(platformUserID) != "" {
 		updates["platform_user_id"] = strings.TrimSpace(platformUserID)
 	}
@@ -166,6 +167,6 @@ func (s *Service) UpdateLearningSession(accountID string, cookies []*http.Cookie
 		if result.RowsAffected != 1 {
 			return ErrLearningSessionChanged
 		}
-		return nil
+		return replaceCookies(tx, accountID, cookies)
 	})
 }

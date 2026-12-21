@@ -83,20 +83,17 @@ func (activity *XXTActivity) answerQuestionWithAI(ctx context.Context, remoteSes
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	if providers := activity.externalAIProviders(); len(providers) > 0 {
-		var answers []string
-		_, err := qcore.ChatWithResponsesPoolObserved(ctx, providers, qcore.BuildAiQuestionMessage(question), func(raw string) error {
-			var parseErr error
-			answers, parseErr = questionCtx.DecodeExternalAIAnswer(raw)
-			return parseErr
-		}, func(attempt qcore.ResponsesAttempt) {
-			activity.logDiagnostic(fmt.Sprintf("[%s][%s][%s] 外部 AI 尝试: question=%d provider=%s protocol=%s endpoint=%s attempt=%d http=%d parse_limit_exceeded=%t body=%s error=%s", courseName, logKind, itemName, index, attempt.Provider, attempt.Protocol, attempt.Endpoint, attempt.Number, attempt.StatusCode, attempt.ParseLimitExceeded, attempt.ResponseBody, attempt.Error), attempt.Error)
-		})
+	if activity.Settings.AIBaseURL != "" {
+		raw, err := qcore.Chat(ctx, activity.Settings, qcore.BuildAiQuestionMessage(question))
 		if err == nil {
-			questionCtx.SetAnswers(answers)
-			return nil
+			var answers []string
+			answers, err = questionCtx.DecodeExternalAIAnswer(raw)
+			if err == nil {
+				questionCtx.SetAnswers(answers)
+				return nil
+			}
 		}
-		activity.log(fmt.Sprintf("[%s][%s][%s] 外部 AI 全部失败: question=%d error=%s", courseName, logKind, itemName, index, err))
+		activity.log(fmt.Sprintf("[%s][%s][%s] 外部 AI 失败: question=%d error=%s", courseName, logKind, itemName, index, err))
 	}
 	const maxAttempts = 3
 	for attempt := 1; attempt <= maxAttempts; attempt++ {

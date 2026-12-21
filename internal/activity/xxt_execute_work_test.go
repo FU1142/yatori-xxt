@@ -28,7 +28,7 @@ func TestChapterWorkParsedPaperReachesQuestionBankAndWholePaperSubmission(t *tes
 	}
 	answerChapterWorkFn = defaultAnswerChapterWork
 	bankCalls, submitCalls := 0, 0
-	activity := testQuestionBankActivity(func(_ context.Context, _ config.QuestionBankConfig, q questionbank.Question) (questionbank.Result, error) {
+	activity := testQuestionBankActivity(func(_ context.Context, _ string, q questionbank.Question) (questionbank.Result, error) {
 		bankCalls++
 		if q.Content == "" {
 			t.Fatal("empty question reached the bank")
@@ -128,8 +128,8 @@ func TestChapterTestCancellationDuringRestKeepsSuccessfulResult(t *testing.T) {
 
 func TestRemoteWriteOutcomeStaysUnfinishedUntilKnownStatus(t *testing.T) {
 	err := fmt.Errorf("write response lost: %w", xuexitongApi.ErrRemoteWriteOutcomeUnknown)
-	if got := taskStateForError(err); got != taskUnitUnfinished {
-		t.Fatalf("taskStateForError() = %v, want unfinished", got)
+	if err == nil || mayRefreshCard(err) {
+		t.Fatalf("error = %v, expected no retry", err)
 	}
 	for _, status := range []string{"已交", "已完成", "已批阅"} {
 		if !remoteTaskWriteStatusConfirmed(status) {
@@ -221,7 +221,7 @@ func TestTargetedWorkTrustsSuccessfulSubmissionWithoutRechecking(t *testing.T) {
 		checks++
 		return workCard(checks == 1), "", nil
 	}
-	activity := &XXTActivity{User: config.User{TaskTargets: []config.TaskTarget{{ClassID: "139", ItemIDs: []string{"selected"}}}}}
+	activity := &XXTActivity{Batch: config.Batch{AccountID: "account-a", Target: &config.TaskTarget{ClassID: "139", ItemIDs: []string{"selected"}}}}
 	err := activity.runChapterWorkTask(context.Background(), &workerSession{remoteSession: &xuexitongApi.Session{}}, taskMeta{}, chapterWorkCourse(), chapterWorkDTO(), taskPrefetch{Card: workCard(true)})
 	if err != nil || submissions != 1 || checks != 0 {
 		t.Fatalf("error=%v submissions=%d checks=%d, want one submission and no confirmation request", err, submissions, checks)
@@ -241,8 +241,8 @@ func TestRunWorkTaskSavesIncompleteAnswersOnce(t *testing.T) {
 	}
 
 	err := runChapterWorkForTest(context.Background(), workCard(true))
-	if taskStateForError(err) != taskUnitUnfinished || !errors.Is(err, errIncompleteChapterWorkAnswer) {
-		t.Fatalf("runChapterWorkTask() error = %v, state = %v, want incomplete unfinished", err, taskStateForError(err))
+	if err == nil || mayRefreshCard(err) || !errors.Is(err, errIncompleteChapterWorkAnswer) {
+		t.Fatalf("runChapterWorkTask() error = %v, refresh = %t, want incomplete and no retry", err, mayRefreshCard(err))
 	}
 	if len(submitModes) != 1 || submitModes[0] {
 		t.Fatalf("submit modes = %v, want one save", submitModes)
@@ -261,8 +261,8 @@ func TestRunWorkTaskClassifiesLockedChapterAsUnfinished(t *testing.T) {
 	}
 
 	err := runChapterWorkForTest(context.Background(), workCard(true))
-	if taskStateForError(err) != taskUnitUnfinished {
-		t.Fatalf("runChapterWorkTask() error = %v, state = %v, want unfinished", err, taskStateForError(err))
+	if err == nil || mayRefreshCard(err) {
+		t.Fatalf("runChapterWorkTask() error = %v, refresh = %t, want no retry", err, mayRefreshCard(err))
 	}
 	if submitCalls != 0 {
 		t.Fatalf("submitCalls = %d, want 0", submitCalls)
@@ -300,8 +300,8 @@ func TestRunWorkTaskKeepsEmptyQuestionAsUnfinished(t *testing.T) {
 	}
 
 	err := runChapterWorkForTest(context.Background(), workCard(true))
-	if taskStateForError(err) != taskUnitUnfinished {
-		t.Fatalf("runChapterWorkTask() error = %v, state = %v, want unfinished", err, taskStateForError(err))
+	if err == nil || mayRefreshCard(err) {
+		t.Fatalf("runChapterWorkTask() error = %v, refresh = %t, want no retry", err, mayRefreshCard(err))
 	}
 	if submitCalls != 0 {
 		t.Fatalf("submitCalls = %d, want 0", submitCalls)
@@ -318,8 +318,8 @@ func TestRunWorkTaskDoesNotRetryExplicitFailure(t *testing.T) {
 	}
 
 	err := runChapterWorkForTest(context.Background(), workCard(true))
-	if taskStateForError(err) != taskUnitTerminalFailed {
-		t.Fatalf("runChapterWorkTask() error = %v, state = %v, want terminal", err, taskStateForError(err))
+	if err == nil || mayRefreshCard(err) {
+		t.Fatalf("runChapterWorkTask() error = %v, refresh = %t, want no retry", err, mayRefreshCard(err))
 	}
 	if submitCalls != 1 {
 		t.Fatalf("submitCalls = %d, want 1", submitCalls)
@@ -343,8 +343,8 @@ func TestRunWorkTaskKeepsTransportFailureRetryable(t *testing.T) {
 		return "", errors.New("transport failed")
 	}
 	err := runChapterWorkForTest(context.Background(), workCard(true))
-	if taskStateForError(err) != taskUnitRetryableFailed {
-		t.Fatalf("runChapterWorkTask() error = %v, state = %v, want retryable", err, taskStateForError(err))
+	if !mayRefreshCard(err) {
+		t.Fatalf("runChapterWorkTask() error = %v, refresh = %t, want retryable", err, mayRefreshCard(err))
 	}
 }
 
@@ -394,7 +394,7 @@ func runChapterWorkForTest(ctx context.Context, initialCard any) error {
 	return (&XXTActivity{}).runChapterWorkTask(
 		ctx,
 		&workerSession{remoteSession: &xuexitongApi.Session{}},
-		taskMeta{CourseName: "课程A", KnowledgeLabel: "1.1", KnowledgeName: "绪论", KnowledgeID: 101, Kind: "作业", Title: "章节测试"},
+		taskMeta{CourseName: "课程A", KnowledgeLabel: "1.1", KnowledgeName: "绪论", Kind: "作业", Title: "章节测试"},
 		chapterWorkCourse(),
 		chapterWorkDTO(),
 		taskPrefetch{Card: initialCard},

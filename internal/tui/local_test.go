@@ -9,7 +9,7 @@ import (
 func TestQuickExit(t *testing.T) {
 	dir := t.TempDir()
 	t.Chdir(dir)
-	t.Setenv("YATORI_CONFIG", "")
+	t.Setenv("YATORI_CONFIG", "file-must-not-be-read.toml")
 	for i := 0; i < 3; i++ {
 		var output, diagnostics bytes.Buffer
 		if err := Run(t.Context(), strings.NewReader("q"), &output, &diagnostics); err != nil {

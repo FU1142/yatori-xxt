@@ -20,10 +20,6 @@ type Acquirer interface {
 	Acquire(context.Context, string) (*xxtapi.Session, error)
 }
 
-type ClientFactory interface {
-	Client(string) *Client
-}
-
 type Provider struct {
 	accounts *account.Service
 	validate func(context.Context, *xxtapi.Session) (*Identity, error)
@@ -33,7 +29,6 @@ type Provider struct {
 	cache    map[string]validatedSession
 	versions map[string]uint64
 	now      func() time.Time
-	parent   *Provider
 }
 
 type validatedSession struct {
@@ -42,12 +37,7 @@ type validatedSession struct {
 	cookies     []*http.Cookie
 	userID      string
 	validatedAt time.Time
-	version     sessionVersion
-}
-
-type sessionVersion struct {
-	local  uint64
-	parent uint64
+	version     uint64
 }
 
 func NewProvider(accounts *account.Service) *Provider {
@@ -74,7 +64,7 @@ func (p *Provider) Acquire(ctx context.Context, accountID string) (*xxtapi.Sessi
 		return cacheFromSession(cached), nil
 	}
 	version := p.versionFor(accountID)
-	result, err, _ := p.group.Do(accountID+":"+strconv.FormatUint(version.local, 10)+":"+strconv.FormatUint(version.parent, 10), func() (any, error) {
+	result, err, _ := p.group.Do(accountID+":"+strconv.FormatUint(version, 10), func() (any, error) {
 		if cached, ok := p.cached(accountID); ok {
 			return cached, nil
 		}
@@ -127,18 +117,10 @@ func (p *Provider) Acquire(ctx context.Context, accountID string) (*xxtapi.Sessi
 	return cacheFromSession(result.(validatedSession)), nil
 }
 
-func (p *Provider) versionFor(accountID string) sessionVersion {
+func (p *Provider) versionFor(accountID string) uint64 {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	return p.versionLocked(accountID)
-}
-
-func (p *Provider) versionLocked(accountID string) sessionVersion {
-	v := sessionVersion{local: p.versions[accountID]}
-	if p.parent != nil {
-		v.parent = p.parent.versionFor(accountID).local
-	}
-	return v
+	return p.versions[accountID]
 }
 
 func (p *Provider) Invalidate(accountID string) {
@@ -155,18 +137,18 @@ func (p *Provider) cached(accountID string) (validatedSession, bool) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	cached, ok := p.cache[accountID]
-	if !ok || p.versionLocked(accountID) != cached.version || p.now().Sub(cached.validatedAt) >= validationTTL {
+	if !ok || p.versions[accountID] != cached.version || p.now().Sub(cached.validatedAt) >= validationTTL {
 		return validatedSession{}, false
 	}
 	cached.cookies = cloneCookies(cached.cookies)
 	return cached, true
 }
 
-func (p *Provider) store(accountID string, value validatedSession, version sessionVersion) bool {
+func (p *Provider) store(accountID string, value validatedSession, version uint64) bool {
 	value.cookies = cloneCookies(value.cookies)
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	if p.versionLocked(accountID) != version {
+	if p.versions[accountID] != version {
 		return false
 	}
 	p.cache[accountID] = value

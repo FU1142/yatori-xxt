@@ -3,6 +3,8 @@ package activity
 import (
 	"context"
 	"errors"
+	coursepkg "github.com/yatori-dev/yatori-xxt/internal/course"
+	"strings"
 	"testing"
 
 	"github.com/yatori-dev/yatori-xxt/internal/config"
@@ -34,63 +36,18 @@ func TestDefaultScanNodeBuildsRunnableVideoUnit(t *testing.T) {
 	course := &aggregation.Course{Key: "course-key", CourseID: "260611988", CourseName: "课程A", Cpi: 484487355}
 	action := aggregation.ChapterList{Knowledge: []aggregation.KnowledgeItem{{ID: 101, Label: "1.1", Name: "绪论"}}}
 
-	units, blocked, unresolved, scanErr := act.defaultScanNode(context.Background(), &workerSession{remoteSession: &xuexitongApi.Session{}}, course, action, action, []int{101}, 0, 139484918, 260611988, map[string]struct{}{})
+	units, scanErr := act.scanNode(context.Background(), &workerSession{remoteSession: &xuexitongApi.Session{}}, course, action, []int{101}, 0, 139484918, 260611988)
 	if scanErr != nil {
 		t.Fatal(scanErr)
-	}
-	if blocked || len(unresolved) != 0 {
-		t.Fatalf("blocked=%t unresolved=%v, want clean scan", blocked, unresolved)
 	}
 	if len(units) != 1 {
 		t.Fatalf("len(units) = %d, want 1", len(units))
 	}
-	if units[0].Key != "video:course-key:101:0:object-1:job-1:视频一" {
-		t.Fatalf("unit key = %q", units[0].Key)
+	if units[0].Meta.ItemID != coursepkg.TaskPointID(course.Key, "video", 101, 0, "object-1", "job-1", "视频一") {
+		t.Fatalf("unit key = %q", units[0].Meta.ItemID)
 	}
 	if units[0].Meta.Kind != "视频" || units[0].Meta.KnowledgeName != "绪论" {
 		t.Fatalf("unit meta = %+v, want chapter video meta", units[0].Meta)
-	}
-}
-
-func TestDefaultScanNodeSkipsCompletedTaskKey(t *testing.T) {
-	restoreScanActions(t)
-	chapterFetchCardsAction = func(remoteSession *xuexitongApi.Session, chapters *aggregation.ChapterList, nodes []int, index, courseID, classID, cpi int) ([]aggregation.Card, []xuexitongApi.Point, error) {
-		return nil, nil, nil
-	}
-	parsePointsAction = func([]xuexitongApi.Point) ([]xuexitongApi.VideoPoint, []xuexitongApi.WorkPoint, []xuexitongApi.DocumentPoint, []xuexitongApi.HyperlinkPoint, []xuexitongApi.LivePoint, []xuexitongApi.BBSPoint) {
-		return []xuexitongApi.VideoPoint{
-			{
-				CardIndex:   0,
-				KnowledgeID: 101,
-				ObjectID:    "object-1",
-				JobID:       "job-1",
-				Title:       "视频一",
-				Duration:    60,
-				Type:        xuexitongApi.Video,
-				IsSet:       true,
-			},
-		}, nil, nil, nil, nil, nil
-	}
-	pageMobileChapterCardAction = func(_ context.Context, remoteSession *xuexitongApi.Session, classID, courseID, knowledgeID, cardIndex, cpi int) (interface{}, string, error) {
-		return videoCardForScan("object-1", "job-1", true), "enc-1", nil
-	}
-
-	act := &XXTActivity{}
-	course := &aggregation.Course{Key: "course-key", CourseID: "260611988", CourseName: "课程A", Cpi: 484487355}
-	action := aggregation.ChapterList{Knowledge: []aggregation.KnowledgeItem{{ID: 101, Label: "1.1", Name: "绪论"}}}
-	completed := map[string]struct{}{
-		"video:course-key:101:0:object-1:job-1:视频一": {},
-	}
-
-	units, blocked, unresolved, scanErr := act.defaultScanNode(context.Background(), &workerSession{remoteSession: &xuexitongApi.Session{}}, course, action, action, []int{101}, 0, 139484918, 260611988, completed)
-	if scanErr != nil {
-		t.Fatal(scanErr)
-	}
-	if blocked || len(unresolved) != 0 {
-		t.Fatalf("blocked=%t unresolved=%v, want completed task skipped cleanly", blocked, unresolved)
-	}
-	if len(units) != 0 {
-		t.Fatalf("len(units) = %d, want 0", len(units))
 	}
 }
 
@@ -109,15 +66,15 @@ func TestDefaultScanNodeBuildsDocumentsBeforeAttachmentDetection(t *testing.T) {
 		return documentCardForScan(), "", nil
 	}
 
-	act := &XXTActivity{User: config.User{}}
+	act := &XXTActivity{Batch: config.Batch{}}
 	course := &aggregation.Course{Key: "course-key", CourseID: "260611988", CourseName: "课程A", Cpi: 484487355}
 	action := aggregation.ChapterList{Knowledge: []aggregation.KnowledgeItem{{ID: 101, Label: "1.1", Name: "绪论"}}}
-	units, blocked, unresolved, scanErr := act.defaultScanNode(context.Background(), &workerSession{remoteSession: &xuexitongApi.Session{}}, course, action, action, []int{101}, 0, 139484918, 260611988, map[string]struct{}{})
+	units, scanErr := act.scanNode(context.Background(), &workerSession{remoteSession: &xuexitongApi.Session{}}, course, action, []int{101}, 0, 139484918, 260611988)
 	if scanErr != nil {
 		t.Fatal(scanErr)
 	}
-	if blocked || len(units) != 2 || len(unresolved) != 0 {
-		t.Fatalf("blocked=%t units=%d unresolved=%v", blocked, len(units), unresolved)
+	if len(units) != 2 {
+		t.Fatalf("got %d documents", len(units))
 	}
 }
 
@@ -153,19 +110,16 @@ func TestDefaultScanNodeMarksBlockedChapter(t *testing.T) {
 	course := &aggregation.Course{Key: "course-key", CourseID: "260611988", CourseName: "课程A", Cpi: 484487355}
 	action := aggregation.ChapterList{Knowledge: []aggregation.KnowledgeItem{{ID: 101, Label: "1.1", Name: "绪论"}}}
 
-	units, blocked, unresolved, scanErr := act.defaultScanNode(context.Background(), &workerSession{remoteSession: &xuexitongApi.Session{}}, course, action, action, []int{101}, 0, 139484918, 260611988, map[string]struct{}{})
-	if scanErr != nil {
-		t.Fatal(scanErr)
-	}
-	if !blocked || len(unresolved) != 0 {
-		t.Fatalf("blocked=%t unresolved=%v, want closed chapter distinct from scan error", blocked, unresolved)
+	units, scanErr := act.scanNode(context.Background(), &workerSession{remoteSession: &xuexitongApi.Session{}}, course, action, []int{101}, 0, 139484918, 260611988)
+	if scanErr == nil || !strings.Contains(scanErr.Error(), "章节未开放") {
+		t.Fatalf("error=%v", scanErr)
 	}
 	if len(units) != 0 {
 		t.Fatalf("len(units) = %d, want 0", len(units))
 	}
 }
 
-func TestChapterWorkScanKeepsTaskKindBoundaryAndPersistedKey(t *testing.T) {
+func TestChapterWorkScanKeepsTaskKindBoundaryAndItemID(t *testing.T) {
 	restoreScanActions(t)
 	chapterFetchCardsAction = func(*xuexitongApi.Session, *aggregation.ChapterList, []int, int, int, int, int) ([]aggregation.Card, []xuexitongApi.Point, error) {
 		return nil, nil, nil
@@ -177,13 +131,10 @@ func TestChapterWorkScanKeepsTaskKindBoundaryAndPersistedKey(t *testing.T) {
 	chapters := aggregation.ChapterList{Knowledge: []aggregation.KnowledgeItem{{ID: 101, Name: "绪论"}}}
 	for _, kind := range []string{config.TaskKindTaskPoints, config.TaskKindWorks} {
 		t.Run(kind, func(t *testing.T) {
-			activity := &XXTActivity{User: config.User{TaskKind: kind}}
-			units, blocked, unresolved, scanErr := activity.defaultScanNode(context.Background(), &workerSession{remoteSession: &xuexitongApi.Session{}}, course, chapters, chapters, []int{101}, 0, 139, 260, map[string]struct{}{})
+			activity := &XXTActivity{Batch: config.Batch{Kind: kind}}
+			units, scanErr := activity.scanNode(context.Background(), &workerSession{remoteSession: &xuexitongApi.Session{}}, course, chapters, []int{101}, 0, 139, 260)
 			if scanErr != nil {
 				t.Fatal(scanErr)
-			}
-			if blocked || len(unresolved) != 0 {
-				t.Fatalf("blocked=%t unresolved=%v", blocked, unresolved)
 			}
 			if kind == config.TaskKindWorks {
 				if len(units) != 0 {
@@ -191,7 +142,7 @@ func TestChapterWorkScanKeepsTaskKindBoundaryAndPersistedKey(t *testing.T) {
 				}
 				return
 			}
-			if len(units) != 1 || units[0].Meta.Kind != "章节测试" || units[0].Key != "work:course-key:101:0::work-1:work-work-1" {
+			if len(units) != 1 || units[0].Meta.Kind != "章节测试" || units[0].Meta.ItemID != coursepkg.TaskPointID(course.Key, "chapter_test", 101, 0, "", "work-1", "") {
 				t.Fatalf("chapter units=%+v", units)
 			}
 		})

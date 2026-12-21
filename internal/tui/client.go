@@ -2,85 +2,73 @@ package tui
 
 import (
 	"context"
+	"errors"
+	"fmt"
 
 	"github.com/yatori-dev/yatori-xxt/internal/account"
+	"github.com/yatori-dev/yatori-xxt/internal/activity"
 	"github.com/yatori-dev/yatori-xxt/internal/config"
 	"github.com/yatori-dev/yatori-xxt/internal/course"
 	"github.com/yatori-dev/yatori-xxt/internal/model"
-	"github.com/yatori-dev/yatori-xxt/internal/task"
 	"github.com/yatori-dev/yatori-xxt/internal/xxt"
-
 	"github.com/yatori-dev/yatori-xxt/internal/xxtcore/aggregation"
+
 	xuexitongApi "github.com/yatori-dev/yatori-xxt/internal/xxtcore/api"
 
 	"gorm.io/gorm"
 )
 
-const (
-	platform = "XUEXITONG"
-)
+type courseSource interface {
+	Catalog(context.Context, string) (course.CatalogResult, error)
+	Detail(context.Context, string, aggregation.Course) (*course.Detail, error)
+	Invalidate(string)
+}
 
 type client struct {
-	db              *gorm.DB
-	logHub          *task.LogHub
-	taskManager     *task.Manager
-	activeID        string
-	accountService  *account.Service
-	sessionProvider *xxt.Provider
-	courseService   *course.Service
+	db       *gorm.DB
+	settings model.SettingPO
 
-	configStore     *config.AppConfigStore
+	sessionProvider *xxt.Provider
+	courseService   courseSource
 	identityFetcher func(context.Context, *xuexitongApi.Session) (*xxt.Identity, error)
+	login           func(context.Context, *xuexitongApi.Session) error
+	run             func(context.Context, config.Batch, config.AppConfig, func(string), func(activity.ProgressUpdate)) activity.RunSummary
 }
 
-func newClient(db *gorm.DB, cfg config.AppConfig) (*client, error) {
-	configStore := config.NewAppConfigStore(cfg)
-	logHub := task.NewLogHub(200)
-	accountService := account.NewService(db)
-	sessionProvider := xxt.NewProvider(accountService)
-	app := &client{
-		db:     db,
-		logHub: logHub,
-
-		accountService:  accountService,
-		sessionProvider: sessionProvider,
-
-		configStore:     configStore,
-		identityFetcher: xxt.FetchIdentityFromCache,
-	}
-	var taskManager *task.Manager
-	app.courseService = course.NewService(
-		func(user config.User) ([]aggregation.Course, error) { return taskManager.CoursePuller(user) },
-		func(user config.User, classID string) (*course.Detail, error) {
-			return taskManager.CourseDetailer(user, classID)
-		},
-	)
-	app.courseService.SetContextPullers(
-		func(ctx context.Context, user config.User) ([]aggregation.Course, error) {
-			return course.PullCoursesWithSessionContext(ctx, sessionProvider, user)
-		},
-		func(ctx context.Context, user config.User, selected aggregation.Course) (*course.Detail, error) {
-			return course.PullDetailForCourseWithSessionContext(ctx, sessionProvider, user, selected)
-		},
-	)
-	app.courseService.SetContextCatalogPuller(func(ctx context.Context, user config.User) (course.CatalogResult, error) {
-		return course.ListCoursesResultWithSessionContext(ctx, sessionProvider, user)
-	})
-	taskManager = task.NewManager(db, logHub, app.courseService)
-	app.taskManager = taskManager
-	if err := taskManager.BackfillTaskMetadata(); err != nil {
+func newClient(db *gorm.DB) (*client, error) {
+	accounts := account.NewService(db)
+	sessions := xxt.NewProvider(accounts)
+	c := &client{db: db, sessionProvider: sessions, courseService: course.NewService(sessions), identityFetcher: xxt.FetchIdentityFromCache, login: xxt.Login}
+	c.run = c.execute
+	if err := db.First(&c.settings, 1).Error; errors.Is(err, gorm.ErrRecordNotFound) {
+		c.settings = model.SettingPO{ID: 1, AppConfig: config.DefaultAppConfig()}
+		if err := db.Create(&c.settings).Error; err != nil {
+			return nil, err
+		}
+	} else if err != nil {
 		return nil, err
 	}
-	app.taskManager.SetSessionProvider(sessionProvider)
-	app.taskManager.ConfigProvider = app.configStore.Current
-	return app, nil
+	if err := c.settings.Validate(); err != nil {
+		return nil, fmt.Errorf("本地设置无效: %w", err)
+	}
+	return c, nil
 }
 
-func accountToConfig(account model.AccountPO) config.User {
-	return config.User{
-		AccountType: account.AccountType,
-		Account:     account.Account,
-		Password:    account.Password,
-		AccountID:   account.ID,
+func (c *client) saveSettings(settings model.SettingPO) error {
+	if err := settings.Validate(); err != nil {
+		return err
 	}
+	if err := c.db.Save(&settings).Error; err != nil {
+		return err
+	}
+	c.settings = settings
+	return nil
+}
+
+func (c *client) execute(ctx context.Context, user config.Batch, settings config.AppConfig, logLine func(string), progress func(activity.ProgressUpdate)) activity.RunSummary {
+	act := activity.XXTActivity{Batch: user, Client: c.sessionProvider.Client(user.AccountID), Settings: settings}
+	act.SetLogger(logLine)
+
+	act.SetProgressReporter(progress)
+	return act.Run(ctx)
 }

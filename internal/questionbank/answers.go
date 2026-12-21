@@ -21,9 +21,7 @@ func DecodeAnswers(question Question, result Result) ([]string, error) {
 			return nil, errors.New("题库答案必须是字符串或字符串数组")
 		}
 		if err := json.Unmarshal([]byte(text), &answers); err != nil {
-			if question.Type == qcore.MultipleChoice {
-				answers = splitAnswer(text)
-			} else if question.Type == qcore.FillInTheBlank {
+			if question.Type == qcore.MultipleChoice || question.Type == qcore.FillInTheBlank {
 				answers = splitAnswer(text)
 			} else {
 				answers = []string{text}

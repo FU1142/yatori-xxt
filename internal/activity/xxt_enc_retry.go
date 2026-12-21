@@ -73,7 +73,7 @@ func refreshWorkAfterEncError(ctx context.Context, session *workerSession, cours
 			continue
 		}
 		if remoteTaskWriteStatusConfirmed(item.Status) || !coursepkg.WorkRunnable(item) {
-			return unfinishedTaskError(errors.New("重登后作业状态已变化，已停止自动重放"))
+			return noCardRefresh(errors.New("重登后作业状态已变化，已停止自动重放"))
 		}
 		if err := openWorkForEncRecovery(ctx, session.remoteSession, &item); err != nil {
 			return err
@@ -84,7 +84,7 @@ func refreshWorkAfterEncError(ctx context.Context, session *workerSession, cours
 		*work = item
 		return nil
 	}
-	return unfinishedTaskError(errors.New("重登后未找到原作业，已停止自动重放"))
+	return noCardRefresh(errors.New("重登后未找到原作业，已停止自动重放"))
 }
 
 func refreshExamAfterEncError(ctx context.Context, session *workerSession, course *aggregation.Course, exam *aggregation.Exam) error {
@@ -100,7 +100,7 @@ func refreshExamAfterEncError(ctx context.Context, session *workerSession, cours
 			continue
 		}
 		if remoteTaskWriteStatusConfirmed(item.Status) || !coursepkg.ExamRunnable(item) {
-			return unfinishedTaskError(errors.New("重登后考试状态已变化，已停止自动重放"))
+			return noCardRefresh(errors.New("重登后考试状态已变化，已停止自动重放"))
 		}
 		if exam.Params != nil {
 			if item.Params == nil {
@@ -121,19 +121,19 @@ func refreshExamAfterEncError(ctx context.Context, session *workerSession, cours
 		*exam = item
 		return nil
 	}
-	return unfinishedTaskError(errors.New("重登后未找到原考试，已停止自动重放"))
+	return noCardRefresh(errors.New("重登后未找到原考试，已停止自动重放"))
 }
 
 func validateEncRecoveryRecord(previous, refreshed string, previousTotal, refreshedTotal int) error {
 	if previous == "" || previous != refreshed || previousTotal <= 0 || previousTotal != refreshedTotal {
-		return unfinishedTaskError(errors.New("重登后答题记录或题数已变化，已停止自动重放"))
+		return noCardRefresh(errors.New("重登后答题记录或题数已变化，已停止自动重放"))
 	}
 	return nil
 }
 
 func reuseEncRecoveryAnswer(previousID, refreshedID, previousType, refreshedType string, previous question.Question, refreshed *question.Question) error {
 	if previousID == "" || previousID != refreshedID || previousType != refreshedType || previous.Content != refreshed.Content || !slices.Equal(previous.Options, refreshed.Options) {
-		return unfinishedTaskError(errors.New("重登后当前题目或选项已变化，已停止自动重放"))
+		return noCardRefresh(errors.New("重登后当前题目或选项已变化，已停止自动重放"))
 	}
 	refreshed.Answers = slices.Clone(previous.Answers)
 	return nil

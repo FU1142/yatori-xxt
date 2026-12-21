@@ -53,9 +53,7 @@ func collectXXTDocumentsConcurrent(ctx context.Context, acquire func(context.Con
 					results <- chapterResult{index: index, err: err}
 					continue
 				}
-				cards, fetchErr := cachedChapterCards(ctx, nodes[index], func(callCtx context.Context) ([]aggregation.Card, error) {
-					return fetchChapterCardsWithRetry(callCtx, acquire, &cache, nodes, index, courseID)
-				})
+				cards, fetchErr := fetchChapterCardsWithRetry(ctx, acquire, &cache, nodes, index, courseID)
 				results <- chapterResult{index: index, cards: cards, err: fetchErr}
 			}
 		}()

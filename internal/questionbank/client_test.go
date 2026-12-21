@@ -4,20 +4,17 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"net"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
 	"sync/atomic"
 	"testing"
-	"time"
 
-	"github.com/yatori-dev/yatori-xxt/internal/config"
 	"github.com/yatori-dev/yatori-xxt/internal/xxtcore/question"
 )
 
 func TestEncodeFormUsesScriptCompatibleJSONOptions(t *testing.T) {
-	form, err := encodeForm("test-key", Question{Type: question.ShortAnswer, Content: "题目"})
+	form, err := encodeForm(Question{Type: question.ShortAnswer, Content: "题目"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -27,24 +24,24 @@ func TestEncodeFormUsesScriptCompatibleJSONOptions(t *testing.T) {
 	if got := form.Get("options"); got != `["1"]` {
 		t.Fatalf("options = %q", got)
 	}
-	if got := form.Get("key"); got != "test-key" {
-		t.Fatalf("key = %q", got)
+	if form.Has("key") {
+		t.Fatal("unexpected key")
 	}
 
-	form, err = encodeForm("test-key", Question{Type: question.Essay, Content: "题目"})
+	form, err = encodeForm(Question{Type: question.Essay, Content: "题目"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if _, ok := form["options"]; ok {
 		t.Fatalf("empty options should be omitted: %#v", form)
 	}
-	form, err = encodeForm("test-key", Question{Type: question.TrueOrFalse, Content: "题目", Options: []Option{{Text: "正确"}, {Text: "错误"}}})
+	form, err = encodeForm(Question{Type: question.TrueOrFalse, Content: "题目", Options: []Option{{Text: "正确"}, {Text: "错误"}}})
 	if err != nil || form.Get("options") != `["对","错"]` {
 		t.Fatalf("judgment options = %q, err=%v", form.Get("options"), err)
 	}
 }
 
-func TestSearchRetriesTransportFailureAndParsesForm(t *testing.T) {
+func TestSearchSendsFormWithoutCaching(t *testing.T) {
 	var calls atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost || r.Header.Get("Content-Type") != "application/x-www-form-urlencoded" {
@@ -55,8 +52,8 @@ func TestSearchRetriesTransportFailureAndParsesForm(t *testing.T) {
 			t.Error(err)
 			return
 		}
-		if got := r.Form.Get("key"); got != "key&value" {
-			t.Errorf("key = %q", got)
+		if r.Form.Has("key") || r.URL.Query().Get("id") != "test" {
+			t.Errorf("unexpected form or url: %v %s", r.Form, r.URL)
 		}
 		if got := r.Form.Get("question"); got != "a+b & c" {
 			t.Errorf("question = %q", got)
@@ -68,40 +65,27 @@ func TestSearchRetriesTransportFailureAndParsesForm(t *testing.T) {
 		if !reflect.DeepEqual(options, []string{"甲", "乙"}) {
 			t.Errorf("options = %#v", options)
 		}
-		if calls.Add(1) == 1 {
-			hijacker, ok := w.(http.Hijacker)
-			if !ok {
-				t.Error("test server does not support hijacking")
-				return
-			}
-			connection, _, err := hijacker.Hijack()
-			if err != nil {
-				t.Error(err)
-				return
-			}
-			_ = connection.Close()
-			return
-		}
+		calls.Add(1)
 		_, _ = w.Write([]byte(`{"code":1,"data":"甲#乙","type":"多选题"}`))
 	}))
 	defer server.Close()
 
-	retries := 1
-	result, err := search(context.Background(), server.Client(), server.URL, config.QuestionBankConfig{APIKey: "key&value", TimeoutSeconds: 1, RetryCount: &retries}, Question{Type: question.MultipleChoice, Content: "a+b & c", Options: []Option{{Text: "甲"}, {Text: "乙"}}})
-	if err != nil {
-		t.Fatal(err)
+	q := Question{Type: question.MultipleChoice, Content: "a+b & c", Options: []Option{{Text: "甲"}, {Text: "乙"}}}
+	for range 2 {
+		result, err := Search(t.Context(), server.URL+"?id=test", q)
+		if err != nil {
+			t.Fatal(err)
+		}
+		answers, err := DecodeAnswers(q, result)
+		if err != nil || !reflect.DeepEqual(answers, []string{"甲", "乙"}) {
+			t.Fatalf("answers=%#v err=%v", answers, err)
+		}
 	}
-	if result.Attempts != 2 || calls.Load() != 2 || result.StatusCode != http.StatusOK {
-		t.Fatalf("result = %#v calls=%d", result, calls.Load())
-	}
-	if len(result.Trace) != 2 || result.Trace[0].Number != 1 || result.Trace[0].Error == "" || result.Trace[1].Number != 2 || result.Trace[1].Error != "" || result.Trace[1].ResponseBody != result.Raw {
-		t.Fatalf("retry trace = %#v", result.Trace)
-	}
-	answers, err := DecodeAnswers(Question{Type: question.MultipleChoice, Content: "题目", Options: []Option{{Text: "甲"}, {Text: "乙"}}}, result)
-	if err != nil || !reflect.DeepEqual(answers, []string{"甲", "乙"}) {
-		t.Fatalf("answers = %#v, err=%v", answers, err)
+	if calls.Load() != 2 {
+		t.Fatalf("calls=%d", calls.Load())
 	}
 }
+
 func TestSearchBusinessFailureIsNotRetried(t *testing.T) {
 	var calls atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
@@ -110,8 +94,7 @@ func TestSearchBusinessFailureIsNotRetried(t *testing.T) {
 	}))
 	defer server.Close()
 
-	retries := 3
-	_, err := search(context.Background(), server.Client(), server.URL, config.QuestionBankConfig{APIKey: "test-key", RetryCount: &retries}, Question{Type: question.Essay, Content: "题目"})
+	_, err := Search(t.Context(), server.URL, Question{Type: question.Essay, Content: "题目"})
 	if err == nil || calls.Load() != 1 {
 		t.Fatalf("err=%v calls=%d", err, calls.Load())
 	}
@@ -123,56 +106,12 @@ func TestSearchAcceptsNumericMessageOnSuccessfulResponse(t *testing.T) {
 	}))
 	defer server.Close()
 
-	result, err := search(context.Background(), server.Client(), server.URL, config.QuestionBankConfig{APIKey: "test-key"}, Question{Type: question.Essay, Content: "题目"})
+	result, err := Search(t.Context(), server.URL, Question{Type: question.Essay, Content: "题目"})
 	if err != nil {
 		t.Fatalf("search() error = %v", err)
 	}
-	if string(result.Data) != `"答案"` || result.Attempts != 1 {
+	if string(result.Data) != `"答案"` {
 		t.Fatalf("result = %#v", result)
-	}
-}
-
-func TestSearchFallsBackToSecondEndpointAfterBusinessFailure(t *testing.T) {
-	var primaryCalls atomic.Int32
-	primary := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		primaryCalls.Add(1)
-		_, _ = w.Write([]byte(`{"code":-1,"msg":"无答案"}`))
-	}))
-	defer primary.Close()
-	var backupCalls atomic.Int32
-	backup := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		backupCalls.Add(1)
-		_, _ = w.Write([]byte(`{"code":1,"data":"答案"}`))
-	}))
-	defer backup.Close()
-
-	result, err := searchEndpoints(context.Background(), primary.Client(), []string{primary.URL, backup.URL}, config.QuestionBankConfig{APIKey: "test-key"}, Question{Type: question.Essay, Content: "题目"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if result.Endpoint != backup.URL || result.Attempts != 2 || primaryCalls.Load() != 1 || backupCalls.Load() != 1 {
-		t.Fatalf("result=%#v primary=%d backup=%d", result, primaryCalls.Load(), backupCalls.Load())
-	}
-	if len(result.Trace) != 2 || result.Trace[0].Endpoint != primary.URL || result.Trace[0].ResponseBody != `{"code":-1,"msg":"无答案"}` || result.Trace[0].Error == "" || result.Trace[1].Endpoint != backup.URL {
-		t.Fatalf("trace=%#v", result.Trace)
-	}
-}
-
-func TestSearchDoesNotSendKeyErrorToFallbackEndpoint(t *testing.T) {
-	primary := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		_, _ = w.Write([]byte(`{"code":400,"msg":"API密钥无效"}`))
-	}))
-	defer primary.Close()
-	var backupCalls atomic.Int32
-	backup := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		backupCalls.Add(1)
-		_, _ = w.Write([]byte(`{"code":1,"data":"答案"}`))
-	}))
-	defer backup.Close()
-
-	_, err := searchEndpoints(context.Background(), primary.Client(), []string{primary.URL, backup.URL}, config.QuestionBankConfig{APIKey: "test-key"}, Question{Type: question.Essay, Content: "题目"})
-	if err == nil || backupCalls.Load() != 0 {
-		t.Fatalf("err=%v backupCalls=%d", err, backupCalls.Load())
 	}
 }
 
@@ -189,34 +128,18 @@ func TestSearchRejectsRedirects(t *testing.T) {
 	}))
 	defer redirect.Close()
 
-	retries := 0
-	_, err := search(context.Background(), newClient(time.Second), redirect.URL, config.QuestionBankConfig{APIKey: "test-key", RetryCount: &retries}, Question{Type: question.Essay, Content: "题目"})
+	_, err := Search(t.Context(), redirect.URL, Question{Type: question.Essay, Content: "题目"})
 	if err == nil || targetCalls.Load() != 0 {
 		t.Fatalf("err=%v targetCalls=%d", err, targetCalls.Load())
 	}
 }
 
-type questionBankRoundTripFunc func(*http.Request) (*http.Response, error)
-
-func (f questionBankRoundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) {
-	return f(r)
-}
-
-func TestSearchRetriesClientTimeout(t *testing.T) {
-	var calls atomic.Int32
-	client := newClient(5 * time.Millisecond)
-	client.Transport = questionBankRoundTripFunc(func(r *http.Request) (*http.Response, error) {
-		calls.Add(1)
-		<-r.Context().Done()
-		return nil, r.Context().Err()
-	})
-	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
-	defer cancel()
-	retries := 1
-	result, err := search(ctx, client, "https://question-bank.test/search", config.QuestionBankConfig{APIKey: "test-key", RetryCount: &retries}, Question{Type: question.Essay, Content: "题目"})
-	var timeout net.Error
-	if !errors.As(err, &timeout) || !timeout.Timeout() || ctx.Err() != nil || result.Attempts != 2 || calls.Load() != 2 {
-		t.Fatalf("result=%#v calls=%d err=%v context=%v", result, calls.Load(), err, ctx.Err())
+func TestCanceledSearch(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	_, err := Search(ctx, "http://localhost:12345", Question{Type: question.Essay, Content: "题目"})
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("err=%v", err)
 	}
 }
 

@@ -1,4 +1,4 @@
-package activity
+package course
 
 import (
 	"context"
@@ -20,7 +20,7 @@ type chapterPointStatus struct {
 	UnFinishCount int `json:"unfinishcount"`
 }
 
-func fetchChapterPointStatus(ctx context.Context, remoteSession *xuexitongApi.Session, nodes []int, chapters *aggregation.ChapterList, clazzID, userID, cpi, courseID int) (aggregation.ChapterList, error) {
+func FetchChapterPointStatus(ctx context.Context, remoteSession *xuexitongApi.Session, nodes []int, chapters *aggregation.ChapterList, clazzID, userID, cpi, courseID int) (aggregation.ChapterList, error) {
 	status, err := xxt.FetchChapterStatus(ctx, remoteSession, xxt.ChapterStatusParams{
 		Nodes: nodes, ClassID: clazzID, UserID: userID, CPI: cpi, CourseID: courseID,
 	})
@@ -32,11 +32,11 @@ func fetchChapterPointStatus(ctx context.Context, remoteSession *xuexitongApi.Se
 	if err != nil {
 		return aggregation.ChapterList{}, err
 	}
+	applyChapterPointStatus(chapters, points)
 	if err := validateChapterPointStatusCoverage(*chapters, points); err != nil {
 		return aggregation.ChapterList{}, err
 	}
 
-	applyChapterPointStatus(chapters, points)
 	return *chapters, nil
 }
 
@@ -111,7 +111,7 @@ func decodeChapterPointStatusValue(data json.RawMessage) (chapterPointStatus, bo
 			return chapterPointStatus{}, false, nil
 		}
 		if err := json.Unmarshal([]byte(text), &point); err != nil {
-			return chapterPointStatus{}, false, nil
+			return chapterPointStatus{}, false, err
 		}
 		return point, true, nil
 	}

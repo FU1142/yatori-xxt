@@ -139,8 +139,8 @@ func TestExecuteVideoContinuesRiskControl500UntilUnfinished(t *testing.T) {
 		JobID:    "job-1",
 		Type:     xuexitongApi.Video,
 	})
-	if taskStateForError(err) != taskUnitUnfinished {
-		t.Fatalf("executeMedia() error = %v, state = %v, want unfinished", err, taskStateForError(err))
+	if err == nil || mayRefreshCard(err) {
+		t.Fatalf("executeMedia() error = %v, refresh = %t, want no retry", err, mayRefreshCard(err))
 	}
 	if calls != 9 || len(delays) != 8 || delays[0] != time.Second {
 		t.Fatalf("calls = %d, delays = %v, want 9 calls and 1s retry delays before final attempt", calls, delays)
@@ -192,8 +192,8 @@ func TestExecuteVideoStopsAfterTenFinishResubmissions(t *testing.T) {
 	}
 
 	err := (&XXTActivity{}).executeMedia(context.Background(), &workerSession{remoteSession: &xuexitongApi.Session{}}, taskMeta{}, videoCourseForTest(), videoKnowledgeForTest(), &xuexitongApi.VideoPoint{Duration: 10, PlayTime: 10, JobID: "job-1", Type: xuexitongApi.Video})
-	if taskStateForError(err) != taskUnitUnfinished {
-		t.Fatalf("executeMedia() error = %v, state = %v, want unfinished", err, taskStateForError(err))
+	if err == nil || mayRefreshCard(err) {
+		t.Fatalf("executeMedia() error = %v, refresh = %t, want no retry", err, mayRefreshCard(err))
 	}
 	if calls != 11 {
 		t.Fatalf("calls = %d, want initial plus 10 resubmissions", calls)
@@ -225,8 +225,8 @@ func TestExecuteVideoRetriesOutTimeOnceThenStops(t *testing.T) {
 	}
 
 	err := (&XXTActivity{}).executeMedia(context.Background(), &workerSession{remoteSession: &xuexitongApi.Session{}}, taskMeta{}, videoCourseForTest(), videoKnowledgeForTest(), &xuexitongApi.VideoPoint{Duration: 10, JobID: "job-1", Type: xuexitongApi.Video})
-	if taskStateForError(err) != taskUnitUnfinished {
-		t.Fatalf("executeMedia() error = %v, state = %v, want unfinished", err, taskStateForError(err))
+	if err == nil || mayRefreshCard(err) {
+		t.Fatalf("executeMedia() error = %v, refresh = %t, want no retry", err, mayRefreshCard(err))
 	}
 	if calls != 2 || len(delays) != 1 || delays[0] != 15*time.Second {
 		t.Fatalf("calls = %d, delays = %v, want 2 calls and one 15s retry delay", calls, delays)
@@ -329,8 +329,8 @@ func TestExecuteVideoStopsAfterThree404Responses(t *testing.T) {
 	}
 
 	err := (&XXTActivity{}).executeMedia(context.Background(), &workerSession{remoteSession: &xuexitongApi.Session{}}, taskMeta{}, videoCourseForTest(), videoKnowledgeForTest(), &xuexitongApi.VideoPoint{Duration: 10, JobID: "job-1", Type: xuexitongApi.Video})
-	if taskStateForError(err) != taskUnitTerminalFailed {
-		t.Fatalf("executeMedia() error = %v, state = %v, want terminal", err, taskStateForError(err))
+	if err == nil || mayRefreshCard(err) {
+		t.Fatalf("executeMedia() error = %v, refresh = %t, want no retry", err, mayRefreshCard(err))
 	}
 	if calls != 3 || len(delays) != 2 {
 		t.Fatalf("calls = %d, delays = %v, want 3 calls and 2 delays", calls, delays)
@@ -355,8 +355,8 @@ func TestExecuteVideoAttemptsWebFaceOnlyOnce(t *testing.T) {
 	sleepContextForVideo = func(context.Context, time.Duration) bool { return true }
 
 	err := (&XXTActivity{}).executeMedia(context.Background(), &workerSession{remoteSession: &xuexitongApi.Session{}}, taskMeta{}, videoCourseForTest(), videoKnowledgeForTest(), &xuexitongApi.VideoPoint{Duration: 10, JobID: "job-1", Type: xuexitongApi.Video})
-	if taskStateForError(err) != taskUnitTerminalFailed {
-		t.Fatalf("executeMedia() error = %v, state = %v, want terminal", err, taskStateForError(err))
+	if err == nil || mayRefreshCard(err) {
+		t.Fatalf("executeMedia() error = %v, refresh = %t, want no retry", err, mayRefreshCard(err))
 	}
 	if submitCalls != 3 || facePasses != 1 {
 		t.Fatalf("submitCalls = %d, facePasses = %d, want 3/1", submitCalls, facePasses)
@@ -396,8 +396,8 @@ func TestExecuteVideoContinuesUnknownSubmitErrorUntilUnfinished(t *testing.T) {
 	sleepContextForVideo = func(context.Context, time.Duration) bool { return true }
 
 	err := (&XXTActivity{}).executeMedia(context.Background(), &workerSession{remoteSession: &xuexitongApi.Session{}}, taskMeta{}, videoCourseForTest(), videoKnowledgeForTest(), &xuexitongApi.VideoPoint{Duration: 10, JobID: "job-1", Type: xuexitongApi.Video})
-	if taskStateForError(err) != taskUnitUnfinished {
-		t.Fatalf("executeMedia() error = %v, state = %v, want unfinished", err, taskStateForError(err))
+	if err == nil || mayRefreshCard(err) {
+		t.Fatalf("executeMedia() error = %v, refresh = %t, want no retry", err, mayRefreshCard(err))
 	}
 	if calls != 9 {
 		t.Fatalf("calls = %d, want 9", calls)

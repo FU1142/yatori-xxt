@@ -2,48 +2,28 @@ package tui
 
 import (
 	"context"
-	"encoding/json"
+
 	"errors"
 	"fmt"
 	"strings"
 
-	"github.com/yatori-dev/yatori-xxt/internal/task"
-
 	accountpkg "github.com/yatori-dev/yatori-xxt/internal/account"
-	"github.com/yatori-dev/yatori-xxt/internal/config"
+
 	"github.com/yatori-dev/yatori-xxt/internal/model"
 	"github.com/yatori-dev/yatori-xxt/internal/xxt"
 	xxtapi "github.com/yatori-dev/yatori-xxt/internal/xxtcore/api"
 
-	"github.com/google/uuid"
 	"gorm.io/gorm"
 )
-
-var errActiveTask = errors.New("请先停止账号的所有任务")
 
 func localRemoteError(err error) error { return errors.New(userFacingRemoteError(err)) }
 
 func (l *client) accounts() ([]model.AccountPO, error) {
 	accounts := []model.AccountPO{}
-	if err := l.db.Where("account_type = ?", platform).Order("created_at, id").Find(&accounts).Error; err != nil {
+	if err := l.db.Where("account_type = ?", accountpkg.SupportedPlatform).Order("created_at, id").Find(&accounts).Error; err != nil {
 		return nil, fmt.Errorf("读取账号失败: %w", err)
 	}
 	return accounts, nil
-}
-
-func (l *client) account(id string) (*model.AccountPO, error) {
-	if strings.TrimSpace(id) == "" {
-		return nil, errors.New("账号 ID 不能为空")
-	}
-	var account model.AccountPO
-	err := l.db.Where("id = ? AND account_type = ?", id, platform).First(&account).Error
-	if errors.Is(err, gorm.ErrRecordNotFound) {
-		return nil, errors.New("账号不存在")
-	}
-	if err != nil {
-		return nil, err
-	}
-	return &account, nil
 }
 
 func (l *client) loginProfile(ctx context.Context, cache *xxtapi.Session) (*xxt.Profile, error) {
@@ -63,47 +43,49 @@ func (l *client) loginProfile(ctx context.Context, cache *xxtapi.Session) (*xxt.
 	return profile, nil
 }
 
-func (l *client) saveAccount(loginAccount string, password *string, profile *xxt.Profile, cache *xxtapi.Session) error {
-	account, err := l.accountService.EnsureLearningAccountWithSession(accountpkg.EnsureLearningAccountInput{LoginAccount: loginAccount, Password: password, PlatformUserID: profile.PlatformUserID, Name: profile.DisplayName, AvatarURL: profile.AvatarURL, SchoolName: profile.SchoolName, Cookies: cache.GetCookies()})
+func (l *client) saveAccount(in accountpkg.EnsureLearningAccountInput) error {
+	var saved model.AccountPO
+	err := l.db.Transaction(func(tx *gorm.DB) error {
+		var err error
+		saved, err = accountpkg.NewService(tx).EnsureLearningAccountWithSession(in)
+		if err != nil {
+			return err
+		}
+		return tx.Model(&model.SettingPO{}).Where("id = ?", 1).UpdateColumn("active_id", saved.ID).Error
+	})
 	if err != nil {
-		return fmt.Errorf("保存账号失败: %w", err)
+		return err
 	}
-	l.activeID = account.ID
-	l.sessionProvider.Invalidate(account.ID)
-	l.courseService.InvalidateCourseCatalog(account.ID)
+	l.settings.ActiveID = saved.ID
+	l.sessionProvider.Invalidate(saved.ID)
+	l.courseService.Invalidate(saved.ID)
 	return nil
 }
 
 func (l *client) deleteAccount(id string) error {
-	if _, err := l.account(id); err != nil {
-		return err
-	}
+	settings := l.settings
 	if err := l.db.Transaction(func(tx *gorm.DB) error {
-		var active int64
-		if err := tx.Model(&model.TaskPO{}).Where("account_id = ? AND status IN ?", id, []string{model.TaskStatusPending, model.TaskStatusRunning, model.TaskStatusStopping}).Count(&active).Error; err != nil {
-			return fmt.Errorf("读取账号任务失败: %w", err)
+		r := tx.Delete(&model.AccountPO{}, "id = ?", id)
+		if r.Error != nil {
+			return r.Error
 		}
-		if active > 0 {
-			return errActiveTask
+		if r.RowsAffected != 1 {
+			return errors.New("账号不存在")
 		}
-		if err := tx.Where("task_id IN (?)", tx.Model(&model.TaskPO{}).Select("id").Where("account_id = ?", id)).Delete(&model.TaskPointCompletionPO{}).Error; err != nil {
-			return err
-		}
-		if err := tx.Where("account_id = ?", id).Delete(&model.TaskPO{}).Error; err != nil {
-			return err
-		}
-		if err := tx.Where("id = ?", id).Delete(&model.AccountPO{}).Error; err != nil {
-			return err
+		if settings.ActiveID == id {
+			settings.ActiveID = ""
+			if err := tx.Model(&model.AccountPO{}).Order("created_at, id").Limit(1).Select("id").Scan(&settings.ActiveID).Error; err != nil {
+				return err
+			}
+			return tx.Save(&settings).Error
 		}
 		return nil
 	}); err != nil {
-		if errors.Is(err, errActiveTask) {
-			return err
-		}
-		return fmt.Errorf("删除账号失败: %w", err)
+		return err
 	}
+	l.settings = settings
 	l.sessionProvider.Invalidate(id)
-	l.courseService.InvalidateCourseCatalog(id)
+	l.courseService.Invalidate(id)
 	return nil
 }
 
@@ -161,60 +143,4 @@ func userFacingRemoteError(err error) string {
 
 func isSessionExpired(err error) bool {
 	return err != nil && (errors.Is(err, xxt.ErrSessionExpired) || strings.Contains(err.Error(), xxt.ErrSessionExpired.Error()))
-}
-
-func userFacingTaskStartError(err error) string {
-	if err == nil {
-		return ""
-	}
-	text := strings.TrimSpace(err.Error())
-	switch {
-	case strings.Contains(text, "课程正在处理中"),
-		strings.Contains(text, "任务已经"),
-		strings.Contains(text, "任务不存在"),
-		strings.Contains(text, "账号不存在"),
-		strings.Contains(text, "任务配置解析失败"):
-		return text
-	case strings.HasPrefix(text, "拉取课程失败:"):
-		return userFacingRemoteError(errors.New(strings.TrimSpace(strings.TrimPrefix(text, "拉取课程失败:"))))
-	default:
-		return userFacingRemoteError(err)
-	}
-}
-
-func (l *client) createTask(account model.AccountPO, classIDs []string, kind string, workerCount int) error {
-	user := accountToConfig(account)
-	user.TaskKind = kind
-	if workerCount <= 0 {
-		workerCount = l.configStore.Current().Task.EffectiveWorkerCount()
-	}
-	user.WorkerCount = workerCount
-	user.CoursesCustom.IncludeCourses = classIDs
-	snapshot, err := json.Marshal(user)
-	if err != nil {
-		return fmt.Errorf("保存任务配置失败: %w", err)
-	}
-	id, err := uuid.NewV7()
-	if err != nil {
-		return fmt.Errorf("生成任务 ID 失败: %w", err)
-	}
-	row := model.TaskPO{ID: id.String(), AccountID: account.ID, Status: model.TaskStatusPending, AutoResume: true, ConfigSnapshotJSON: string(snapshot), MetricsRecorded: true, TaskPointsEnabled: kind == config.TaskKindTaskPoints}
-	task.SetTaskMetadata(&row, user)
-	if err := l.db.Create(&row).Error; err != nil {
-		return fmt.Errorf("保存任务失败: %w", err)
-	}
-	if err := l.taskManager.StartTask(row.ID, false); err != nil {
-		if cleanupErr := l.db.Where("id = ? AND status = ?", row.ID, model.TaskStatusPending).Delete(&model.TaskPO{}).Error; cleanupErr != nil {
-			return fmt.Errorf("任务启动失败，清理任务失败: %w", errors.Join(err, cleanupErr))
-		}
-		return errors.New(userFacingTaskStartError(err))
-	}
-	return nil
-}
-
-func (l *client) taskLogs(id string) ([]string, error) {
-	if strings.TrimSpace(id) == "" {
-		return nil, errors.New("任务 ID 无效")
-	}
-	return l.logHub.Lines(id), nil
 }

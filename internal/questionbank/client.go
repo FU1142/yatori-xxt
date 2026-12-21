@@ -12,7 +12,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/yatori-dev/yatori-xxt/internal/config"
 	qcore "github.com/yatori-dev/yatori-xxt/internal/xxtcore/question"
 )
 
@@ -30,168 +29,56 @@ type Question struct {
 }
 
 type Result struct {
-	Data       json.RawMessage
-	Type       string
-	Raw        string
-	StatusCode int
-	Attempts   int
-	Endpoint   string
-	Trace      []Attempt
-}
-
-type Attempt struct {
-	Endpoint     string
-	Number       int
-	StatusCode   int
-	ResponseBody string
-	Error        string
+	Data json.RawMessage
+	Type string
 }
 
 type response struct {
-	Code    *int            `json:"code"`
-	Success *bool           `json:"success"`
-	Data    json.RawMessage `json:"data"`
-	Type    string          `json:"type"`
-	Msg     json.RawMessage `json:"msg"`
-	Message string          `json:"message"`
+	Code    int
+	Data    json.RawMessage
+	Type    string
+	Msg     json.RawMessage
+	Message string
 }
 
-func Search(ctx context.Context, cfg config.QuestionBankConfig, question Question) (Result, error) {
-	if len(cfg.Endpoints) == 0 {
-		return Result{}, errors.New("题库未配置 endpoints")
-	}
-	timeout := cfg.TimeoutSeconds
-	if timeout <= 0 {
-		timeout = 30
-	}
-	return searchEndpoints(ctx, newClient(time.Duration(timeout)*time.Second), cfg.Endpoints, cfg, question)
-}
-
-func newClient(timeout time.Duration) *http.Client {
-	return &http.Client{
-		Timeout: timeout,
-		CheckRedirect: func(_ *http.Request, _ []*http.Request) error {
-			return errors.New("题库拒绝跟随重定向")
-		},
-	}
-}
-
-func search(ctx context.Context, client *http.Client, endpoint string, cfg config.QuestionBankConfig, question Question) (Result, error) {
-	if strings.TrimSpace(cfg.APIKey) == "" {
-		return Result{}, errors.New("题库 API Key 为空")
-	}
-	form, err := encodeForm(cfg.APIKey, question)
+func Search(ctx context.Context, endpoint string, question Question) (Result, error) {
+	form, err := encodeForm(question)
 	if err != nil {
 		return Result{}, err
 	}
-	return searchEndpointsWithForm(ctx, client, []string{endpoint}, cfg, form)
-}
-
-func searchEndpoints(ctx context.Context, client *http.Client, endpoints []string, cfg config.QuestionBankConfig, question Question) (Result, error) {
-	if strings.TrimSpace(cfg.APIKey) == "" {
-		return Result{}, errors.New("题库 API Key 为空")
-	}
-	form, err := encodeForm(cfg.APIKey, question)
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, strings.NewReader(form.Encode()))
 	if err != nil {
 		return Result{}, err
 	}
-	return searchEndpointsWithForm(ctx, client, endpoints, cfg, form)
-}
-
-func searchEndpointsWithForm(ctx context.Context, client *http.Client, endpoints []string, cfg config.QuestionBankConfig, form url.Values) (Result, error) {
-	if len(endpoints) == 0 {
-		return Result{}, errors.New("题库没有可用接口")
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	client := http.Client{Timeout: 30 * time.Second, CheckRedirect: func(_ *http.Request, _ []*http.Request) error { return http.ErrUseLastResponse }}
+	resp, err := client.Do(req)
+	if err != nil {
+		return Result{}, fmt.Errorf("题库请求失败: %w", err)
 	}
-	var lastResult Result
-	var lastErr error
-	attempts := 0
-	var trace []Attempt
-	for _, endpoint := range endpoints {
-		result, err, retryEndpoint := searchEndpoint(ctx, client, endpoint, cfg, form, &attempts)
-		trace = append(trace, result.Trace...)
-		result.Trace = trace
-		lastResult, lastErr = result, err
-		if err == nil {
-			return result, nil
-		}
-		if ctx.Err() != nil {
-			return result, ctx.Err()
-		}
-		if !retryEndpoint {
-			return result, err
-		}
+	defer resp.Body.Close()
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return Result{}, fmt.Errorf("题库请求失败: HTTP %d", resp.StatusCode)
 	}
-	return lastResult, lastErr
-}
-
-func searchEndpoint(ctx context.Context, client *http.Client, endpoint string, cfg config.QuestionBankConfig, form url.Values, attempts *int) (Result, error, bool) {
-	var lastResult Result
-	var lastErr error
-	var traceRows []Attempt
-	for attempt := 0; attempt <= cfg.EffectiveRetryCount(); attempt++ {
-		if err := ctx.Err(); err != nil {
-			return lastResult, err, false
-		}
-		result := Result{Attempts: *attempts, Endpoint: endpoint}
-		req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, strings.NewReader(form.Encode()))
-		if err != nil {
-			trace := Attempt{Endpoint: endpoint, Number: *attempts + 1, Error: err.Error()}
-			result.Trace = []Attempt{trace}
-			return result, err, true
-		}
-		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-		(*attempts)++
-		result.Attempts = *attempts
-		trace := Attempt{Endpoint: endpoint, Number: *attempts}
-		resp, err := client.Do(req)
-		if err != nil {
-			lastResult, lastErr = result, fmt.Errorf("题库请求失败: %w", err)
-			trace.Error = lastErr.Error()
-		} else {
-			body, readErr := io.ReadAll(resp.Body)
-			_ = resp.Body.Close()
-			result.Raw, result.StatusCode = string(body), resp.StatusCode
-			trace.StatusCode, trace.ResponseBody = resp.StatusCode, string(body)
-			if readErr != nil {
-				lastResult, lastErr = result, fmt.Errorf("读取题库响应失败: %w", readErr)
-				trace.Error = lastErr.Error()
-			} else {
-				var payload response
-				if err := json.Unmarshal(body, &payload); err != nil {
-					lastErr = fmt.Errorf("解析题库响应失败: %w", err)
-					trace.Error = lastErr.Error()
-					result.Trace = append(traceRows, trace)
-					return result, lastErr, true
-				}
-				if payload.Code != nil && *payload.Code == 400 {
-					lastErr = fmt.Errorf("题库 API Key 或请求无效: %s", responseMessage(payload))
-					trace.Error = lastErr.Error()
-					result.Trace = append(traceRows, trace)
-					return result, lastErr, false
-				}
-				if payload.Code != nil && *payload.Code == 1 && hasAnswerData(payload.Data) {
-					result.Data, result.Type = payload.Data, payload.Type
-					result.Trace = append(traceRows, trace)
-					return result, nil, false
-				}
-				lastErr = fmt.Errorf("题库查询失败: %s", responseMessage(payload))
-				trace.Error = lastErr.Error()
-				result.Trace = append(traceRows, trace)
-				return result, lastErr, true
-			}
-		}
-		traceRows = append(traceRows, trace)
-		result.Trace = traceRows
-		lastResult = result
-		if attempt < cfg.EffectiveRetryCount() {
-			select {
-			case <-ctx.Done():
-				return lastResult, ctx.Err(), false
-			case <-time.After(100 * time.Millisecond):
-			}
-		}
+	const limit = 4 << 20
+	body, err := io.ReadAll(io.LimitReader(resp.Body, limit+1))
+	if err != nil {
+		return Result{}, fmt.Errorf("读取题库响应失败: %w", err)
 	}
-	return lastResult, lastErr, true
+	if len(body) > limit {
+		return Result{}, errors.New("题库响应超过 4 MiB")
+	}
+	var payload response
+	if err := json.Unmarshal(body, &payload); err != nil {
+		return Result{}, fmt.Errorf("解析题库响应失败: %w", err)
+	}
+	if payload.Code != 1 {
+		return Result{}, fmt.Errorf("题库查询失败: %s", responseMessage(payload))
+	}
+	if len(payload.Data) == 0 || string(payload.Data) == "null" {
+		return Result{}, errors.New("题库未返回答案")
+	}
+	return Result{Data: payload.Data, Type: payload.Type}, nil
 }
 
 func responseMessage(payload response) string {
@@ -223,22 +110,14 @@ func jsonMessageText(raw json.RawMessage) string {
 	return ""
 }
 
-func hasAnswerData(data json.RawMessage) bool {
-	var text string
-	if err := json.Unmarshal(data, &text); err != nil {
-		return false
-	}
-	return strings.TrimSpace(text) != ""
-}
-
-func encodeForm(key string, question Question) (url.Values, error) {
+func encodeForm(question Question) (url.Values, error) {
 	if question.Type < 0 || int(question.Type) >= len(qcore.QTypeStr) {
 		return nil, errors.New("题库不支持未知题型")
 	}
 	if strings.TrimSpace(question.Content) == "" {
 		return nil, errors.New("题库题干为空")
 	}
-	form := url.Values{"question": {question.Content}, "key": {key}, "type": {question.Type.String()}}
+	form := url.Values{"question": {question.Content}, "type": {question.Type.String()}}
 	options := make([]string, 0, len(question.Options))
 	for _, option := range question.Options {
 		options = append(options, cleanOptionText(option.Text))

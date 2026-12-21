@@ -94,10 +94,6 @@ func isCourseTaskOpen(item courseTaskListItem) bool {
 	return end == nil || !end.Before(now)
 }
 
-func TaskScheduleFromParams(params map[string]string, status, remain string) TaskSchedule {
-	return TaskSchedule{Status: status, RemainTime: remain, StartAt: parseTaskTime(firstParam(params, "startAt", "startTime", "beginTime", "begintime", "startat", "starttime")), EndAt: parseTaskTime(firstParam(params, "endAt", "endTime", "deadline", "endtime", "endat"))}
-}
-
 func firstParam(params map[string]string, keys ...string) string {
 	for _, key := range keys {
 		if value := strings.TrimSpace(params[key]); value != "" {

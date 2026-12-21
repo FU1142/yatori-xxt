@@ -6,51 +6,31 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/yatori-dev/yatori-xxt/internal/config"
 	"github.com/yatori-dev/yatori-xxt/internal/questionbank"
 	api "github.com/yatori-dev/yatori-xxt/internal/xxtcore/api"
 	qcore "github.com/yatori-dev/yatori-xxt/internal/xxtcore/question"
 )
 
-func (activity *XXTActivity) lookupQuestionBank(ctx context.Context, question questionbank.Question, labels ...string) ([]string, bool) {
-	label := strings.Join(labels, " ")
-	if activity.QuestionBank == nil {
-		activity.log(fmt.Sprintf("题库跳过: context=%s reason=未配置题库提供器", label))
-		return nil, false
-	}
-	cfg := activity.QuestionBank()
-	if len(cfg.Endpoints) == 0 || strings.TrimSpace(cfg.APIKey) == "" || ctx.Err() != nil {
-		activity.log("[INFO] " + fmt.Sprintf("题库跳过: context=%s configured=%t error=%v", label, len(cfg.Endpoints) > 0 && strings.TrimSpace(cfg.APIKey) != "", ctx.Err()))
+func (activity *XXTActivity) lookupQuestionBank(ctx context.Context, question questionbank.Question, label string) ([]string, bool) {
+	endpoint := activity.Settings.QuestionBankURL
+	if endpoint == "" || ctx.Err() != nil {
 		return nil, false
 	}
 	search := activity.searchQuestionBank
 	if search == nil {
 		search = questionbank.Search
 	}
-	result, err := search(ctx, cfg, question)
-	if len(result.Trace) == 0 {
-		activity.log(fmt.Sprintf("题库响应: context=%s question=%q endpoint=%s type=%s http=%d attempts=%d body=%s", label, question.Content, result.Endpoint, questionTypeName(question.Type), result.StatusCode, result.Attempts, result.Raw))
-	}
-	for _, attempt := range result.Trace {
-		activity.logDiagnostic(fmt.Sprintf("题库尝试: context=%s question=%q endpoint=%s attempt=%d http=%d body=%s error=%s", label, question.Content, attempt.Endpoint, attempt.Number, attempt.StatusCode, attempt.ResponseBody, attempt.Error), attempt.Error)
-	}
+	result, err := search(ctx, endpoint, question)
 	if err != nil {
-		activity.log("题库查询失败，回退 AI: " + err.Error())
+		activity.log(fmt.Sprintf("%s 题库查询失败: %v", label, err))
 		return nil, false
 	}
 	answers, err := questionbank.DecodeAnswers(question, result)
 	if err != nil {
-		activity.log("题库答案校验失败，回退 AI: " + err.Error())
+		activity.log(fmt.Sprintf("%s 题库答案无效: %v", label, err))
 		return nil, false
 	}
 	return answers, true
-}
-
-func questionTypeName(kind qcore.QType) string {
-	if kind >= 0 && int(kind) < len(qcore.QTypeStr) {
-		return kind.String()
-	}
-	return fmt.Sprintf("未知题型(%d)", kind)
 }
 
 func chapterBankQuestion(text string, kind qcore.QType, setter api.AnswerSetter) questionbank.Question {
@@ -104,4 +84,4 @@ func courseBankQuestion(text string, kind qcore.QType, options []string, exam bo
 	return question
 }
 
-type questionBankSearch func(context.Context, config.QuestionBankConfig, questionbank.Question) (questionbank.Result, error)
+type questionBankSearch func(context.Context, string, questionbank.Question) (questionbank.Result, error)

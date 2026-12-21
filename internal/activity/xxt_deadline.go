@@ -7,7 +7,7 @@ import (
 	"github.com/yatori-dev/yatori-xxt/internal/xxtcore/aggregation"
 )
 
-func shouldForceSubmitWorkBeforeDeadline(work *aggregation.Work, custom config.CoursesCustom) bool {
+func shouldForceSubmitWorkBeforeDeadline(work *aggregation.Work, custom config.Batch) bool {
 	if custom.WorkAutoSubmitBeforeDeadlineMinutes <= 0 {
 		return false
 	}

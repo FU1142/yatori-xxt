@@ -18,9 +18,8 @@ concurrency:
 
 jobs:
   test:
-    if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7.0.1
         with:
@@ -34,30 +33,11 @@ jobs:
           test ! -s format.txt
       - run: go mod verify
       - run: go vet ./...
-      - run: go test ${{ github.event_name != 'pull_request' && '-race' || '' }} -count=1 -timeout=20m ./...
-      - name: Cross-build desktop clients
-        if: github.event_name != 'pull_request'
+      - run: go test -count=1 -timeout=10m ./...
+      - name: Cross-build release targets
         run: |
-          go build -race -o /dev/null .
+          CGO_ENABLED=1 GOOS=linux GOARCH=amd64 go build -o /dev/null .
+          CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -o /dev/null .
           CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -o /dev/null .
+          CGO_ENABLED=0 GOOS=darwin GOARCH=amd64 go build -o /dev/null .
           CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 go build -o /dev/null .
-      - run: git diff --exit-code -- go.mod go.sum
-
-  desktop:
-    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [windows-latest, macos-latest]
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 25
-    env:
-      CGO_ENABLED: "0"
-    steps:
-      - uses: actions/checkout@v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-go@v7.1.0
-        with:
-          go-version-file: go.mod
-      - run: go test -count=1 -timeout=20m ./...

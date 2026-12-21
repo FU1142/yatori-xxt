@@ -7,7 +7,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/yatori-dev/yatori-xxt/internal/config"
 	"github.com/yatori-dev/yatori-xxt/internal/xxtcore/aggregation"
 	xuexitongApi "github.com/yatori-dev/yatori-xxt/internal/xxtcore/api"
 )
@@ -117,34 +116,31 @@ func TestSuccessfulChaptersSurvivePartialDetailFailure(t *testing.T) {
 		}
 		return []aggregation.Card{{Description: `<iframe module="insertvideo" data='{"name":"视频","jobid":"job"}'></iframe>`}}, nil
 	}
-	service := NewService(nil, nil)
-	service.SetContextPullers(
-		func(context.Context, config.User) ([]aggregation.Course, error) {
-			return []aggregation.Course{{Key: "1", CourseID: "100", CourseName: "高等数学"}}, nil
-		},
-		func(ctx context.Context, _ config.User, selected aggregation.Course) (*Detail, error) {
-			detail := &Detail{
-				Course: selected,
-				Chapters: aggregation.ChapterList{Knowledge: []aggregation.KnowledgeItem{
-					{ID: 10, Label: "1.1", Name: "第一章"},
-					{ID: 20, Label: "1.2", Name: "第二章"},
-				}},
-			}
-			_, points, _, scanErr, incomplete := collectXXTDocumentsConcurrent(ctx, func(context.Context) (*xuexitongApi.Session, error) {
-				return &xuexitongApi.Session{}, nil
-			}, &selected, detail.Chapters, []int{10, 20}, 100)
-			detail.TaskPoints = points
-			detail.TaskPointsIncomplete = incomplete
-			detail.Incomplete = incomplete || scanErr != nil
-			return detail, nil
-		},
-	)
-	partial, err := service.PullCourseDetailContext(context.Background(), "account", config.User{}, "1")
+	service := NewService(nil)
+	user := "account"
+	selected := aggregation.Course{Key: "1", CourseID: "100"}
+	service.detail = func(ctx context.Context, _ string, selected aggregation.Course) (*Detail, error) {
+		detail := &Detail{
+			Course: selected,
+			Chapters: aggregation.ChapterList{Knowledge: []aggregation.KnowledgeItem{
+				{ID: 10, Label: "1.1", Name: "第一章"},
+				{ID: 20, Label: "1.2", Name: "第二章"},
+			}},
+		}
+		_, points, _, scanErr, incomplete := collectXXTDocumentsConcurrent(ctx, func(context.Context) (*xuexitongApi.Session, error) {
+			return &xuexitongApi.Session{}, nil
+		}, &selected, detail.Chapters, []int{10, 20}, 100)
+		detail.TaskPoints = points
+		detail.TaskPointsIncomplete = incomplete
+		detail.Incomplete = incomplete || scanErr != nil
+		return detail, nil
+	}
+	partial, err := service.Detail(context.Background(), user, selected)
 	if err != nil || !partial.Incomplete || len(partial.TaskPoints) != 1 {
 		t.Fatalf("first detail = %+v, err = %v", partial, err)
 	}
-	complete, err := service.PullCourseDetailContext(context.Background(), "account", config.User{}, "1")
-	if err != nil || complete.Incomplete || len(complete.TaskPoints) != 2 || first.Load() != 1 || second.Load() != 2 {
+	complete, err := service.Detail(context.Background(), user, selected)
+	if err != nil || complete.Incomplete || len(complete.TaskPoints) != 2 || first.Load() != 2 || second.Load() != 2 {
 		t.Fatalf("second detail = %+v, err = %v, calls = %d/%d", complete, err, first.Load(), second.Load())
 	}
 }

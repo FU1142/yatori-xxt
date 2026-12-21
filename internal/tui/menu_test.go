@@ -4,28 +4,27 @@ import (
 	"context"
 	"net/http"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
-	tea "github.com/charmbracelet/bubbletea"
 	accountpkg "github.com/yatori-dev/yatori-xxt/internal/account"
 	"github.com/yatori-dev/yatori-xxt/internal/activity"
 	"github.com/yatori-dev/yatori-xxt/internal/config"
 	"github.com/yatori-dev/yatori-xxt/internal/course"
 	"github.com/yatori-dev/yatori-xxt/internal/model"
-	"github.com/yatori-dev/yatori-xxt/internal/storage"
-	"github.com/yatori-dev/yatori-xxt/internal/task"
 	"github.com/yatori-dev/yatori-xxt/internal/xxt"
 	"github.com/yatori-dev/yatori-xxt/internal/xxtcore/aggregation"
 	xxtapi "github.com/yatori-dev/yatori-xxt/internal/xxtcore/api"
+
+	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/lipgloss"
+	"github.com/yatori-dev/yatori-xxt/internal/storage"
 )
 
 func testClient(t *testing.T, database string) *client {
 	t.Helper()
-	prevToast := toastDuration
-	toastDuration = 0
-	t.Cleanup(func() { toastDuration = prevToast })
 	db, err := storage.SqliteInit(database)
 	if err != nil {
 		t.Fatal(err)
@@ -34,16 +33,11 @@ func testClient(t *testing.T, database string) *client {
 	if err != nil {
 		t.Fatal(err)
 	}
-	sqlDB.SetMaxOpenConns(1)
-	sqlDB.SetMaxIdleConns(1)
-	s, err := newClient(db, config.AppConfig{
-		QuestionBank: config.QuestionBankConfig{Endpoints: []string{"https://bank.example/api/search"}, APIKey: "private-question-key", TimeoutSeconds: 30},
-	})
+	s, err := newClient(db)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {
-		s.taskManager.PrepareRestart(0)
 		if err := sqlDB.Close(); err != nil {
 			t.Error(err)
 		}
@@ -74,303 +68,342 @@ func keyMsg(key string) tea.KeyMsg {
 	}
 }
 
-func runCmdSync(m *appModel, cmd tea.Cmd) {
-	if cmd == nil {
-		return
+func press(m *appModel, keys ...string) tea.Cmd {
+	var cmd tea.Cmd
+	for _, key := range keys {
+		_, cmd = m.Update(keyMsg(key))
 	}
-	msg := cmd()
-	if msg == nil {
-		return
-	}
-	switch v := msg.(type) {
-	case tea.BatchMsg:
-		for _, sub := range v {
-			runCmdSync(m, sub)
-		}
-	case clearToastMsg, taskTickMsg:
-		return
-	default:
-		_, next := m.Update(msg)
-		if next != nil {
-			switch msg.(type) {
-			case loginSuccessMsg, accountDeletedMsg, taskCreatedMsg, tasksLoadedMsg, taskStoppedMsg:
-				runCmdSync(m, next)
-			}
-		}
-	}
+	return cmd
 }
 
-func pressKey(m *appModel, key string) {
-	_, cmd := m.Update(keyMsg(key))
-	runCmdSync(m, cmd)
+type sampleCatalog struct {
+	invalidated string
 }
 
-func typeString(m *appModel, text string) {
-	for _, r := range text {
-		_, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{r}})
+func (f *sampleCatalog) Invalidate(id string) { f.invalidated = id }
+func (f *sampleCatalog) Catalog(context.Context, string) (course.CatalogResult, error) {
+	return course.CatalogResult{Courses: []aggregation.Course{
+		{Key: "a", CourseName: "高等数学", CourseTeacher: "李老师", IsStart: true, JobCount: 6, JobFinishCount: 3},
+		{Key: "b", CourseName: "生物", CourseTeacher: "张老师", IsStart: true},
+	}}, nil
+}
+
+func (f *sampleCatalog) Detail(_ context.Context, _ string, c aggregation.Course) (*course.Detail, error) {
+	done := true
+	return &course.Detail{Course: c, Chapters: aggregation.ChapterList{Knowledge: []aggregation.KnowledgeItem{{ID: 1, Name: "第一章", PointTotal: 3, PointFinished: 1}, {ID: 2, Name: "第二章"}}},
+		TaskPoints: []course.TaskPoint{
+			{ChapterID: 1, ID: "test", Kind: "chapter_test", Title: "极限", IsTaskPoint: true},
+			{ChapterID: 1, ID: "doc", Kind: "document", Title: "讲义", IsTaskPoint: true},
+			{ChapterID: 1, ID: "done", Kind: "video", Title: "已看", IsTaskPoint: true, Completed: &done},
+			{ChapterID: 2, ID: "other", Kind: "video", Title: "第二讲", IsTaskPoint: true}},
+		Works:     []aggregation.Work{{Name: "作业一", Status: "待做"}, {Name: "作业二", Status: "已交"}},
+		Exams:     []aggregation.Exam{{Name: "期中", Status: "待做"}},
+		Documents: []course.Document{{Name: "课程资料"}},
+	}, nil
+}
+
+func sampleModel(t *testing.T) *appModel {
+	t.Helper()
+	c := testClient(t, filepath.Join(t.TempDir(), "local.db"))
+	c.courseService = &sampleCatalog{}
+	if err := c.saveAccount(accountpkg.EnsureLearningAccountInput{LoginAccount: "18800000001", PlatformUserID: "42", Name: "张三", SchoolName: "示例大学"}); err != nil {
+		t.Fatal(err)
 	}
+	ctx, cancel := context.WithCancel(t.Context())
+	m := newAppModel(ctx, c)
+	t.Cleanup(func() { cancel(); m.workers.Wait() })
+	m.Update(m.loadCatalog(false)())
+	_, cmd := m.Update(detailDue(m.generation))
+	m.Update(cmd())
+	return m
 }
 
 func TestMenuLoginAndReopen(t *testing.T) {
-	database := filepath.Join(t.TempDir(), "local.db")
+	path := filepath.Join(t.TempDir(), "local.db")
+	var first, second string
 	t.Run("login", func(t *testing.T) {
-		s := testClient(t, database)
-		loginCalls := 0
-		s.taskManager.LoginChecker = func(_ context.Context, user config.User) (*xxtapi.Session, error) {
-			loginCalls++
-			if user.Account != "18800000000" && user.Account != "18800000001" || user.Password != "account-password" {
-				return nil, xxt.ErrInvalidCredentials
+		c := testClient(t, path)
+		c.courseService = &sampleCatalog{}
+		c.login = func(_ context.Context, s *xxtapi.Session) error {
+			if s.Password != "account-password" {
+				return xxt.ErrInvalidCredentials
 			}
-			session := &xxtapi.Session{}
-			session.SetCookies([]*http.Cookie{{Name: "UID", Value: "platform-" + user.Account, Domain: ".chaoxing.com", Path: "/"}})
-			return session, nil
+			s.SetCookies([]*http.Cookie{{Name: "UID", Value: "uid-" + s.Name, Path: "/"}})
+			return nil
 		}
-		s.identityFetcher = func(_ context.Context, session *xxtapi.Session) (*xxt.Identity, error) {
-			uid := session.GetCookies()[0].Value
-			phone := strings.TrimPrefix(uid, "platform-")
-			return &xxt.Identity{Phone: phone, PlatformUserID: uid, DisplayName: "测试用户" + phone, SchoolName: "测试学校"}, nil
+		c.identityFetcher = func(_ context.Context, s *xxtapi.Session) (*xxt.Identity, error) {
+			return &xxt.Identity{Phone: s.Name, PlatformUserID: s.GetCookies()[0].Value, DisplayName: "用户" + s.Name, SchoolName: "学校"}, nil
 		}
-
-		m := newAppModel(t.Context(), s)
-		m.width, m.height = 120, 34
-		m.resizeComponents()
-
-		var views strings.Builder
-		pressKey(m, "tab")
-		views.WriteString(m.View())
-
-		pressKey(m, "4")
-		views.WriteString(m.View())
-
-		pressKey(m, "1")
-		for idx, acct := range []string{"18800000000", "18800000001"} {
-			if idx > 0 {
-				pressKey(m, "a")
+		m := newAppModel(t.Context(), c)
+		defer m.workers.Wait()
+		defer m.cancelQR()
+		if m.modal != modalLogin {
+			t.Fatal("missing first login")
+		}
+		m.Update(tea.KeyMsg{Type: tea.KeyF2})
+		if m.loginMode != loginSMS {
+			t.Fatal("SMS login unreachable")
+		}
+		m.Update(tea.KeyMsg{Type: tea.KeyF1})
+		for i, phone := range []string{"18800000000", "18800000001"} {
+			if i > 0 {
+				press(m, "a", "n")
 			}
-			typeString(m, acct)
-			pressKey(m, "enter")
-			typeString(m, "account-password")
-			pressKey(m, "enter")
-			views.WriteString(m.View())
-		}
-
-		output := views.String()
-		for _, want := range []string{"请先登录", "题库已配置", "测试用户", "测试学校", "测试用户18800000001"} {
-			if !strings.Contains(output, want) {
-				t.Fatalf("missing %s in view:\n%s", want, output)
+			press(m, phone, "enter", "account-password")
+			if strings.Contains(m.View(), "account-password") {
+				t.Fatal("password displayed")
 			}
-		}
-		for _, secret := range []string{"account-password", "private-question-key", "platform-1"} {
-			if strings.Contains(output, secret) {
-				t.Fatalf("secret %q leaked in terminal output", secret)
+			cmd := press(m, "enter")
+			_, cmd = m.Update(cmd())
+			if cmd == nil || m.modal != modalNone {
+				t.Fatalf("login: %s", m.View())
+			}
+			m.Update(cmd())
+			if !strings.Contains(m.View(), "用户"+phone) || !strings.Contains(m.View(), "高等数学") {
+				t.Fatal(m.View())
+			}
+			if i == 0 {
+				first = c.settings.ActiveID
+			} else {
+				second = c.settings.ActiveID
 			}
 		}
-		if loginCalls != 2 {
-			t.Fatalf("unexpected remote login calls: %d", loginCalls)
+		if first == second || len(m.accounts) != 2 {
+			t.Fatal("accounts not distinct")
 		}
 	})
-
-	c := testClient(t, database)
-	accounts, err := c.accounts()
-	if err != nil || len(accounts) != 2 {
-		t.Fatalf("accounts: %d err=%v", len(accounts), err)
-	}
-	for _, a := range accounts {
-		if a.Password != "account-password" || !strings.Contains(a.SessionCookies, "platform-") {
-			t.Fatal("unexpected credential storage")
+	t.Run("switch", func(t *testing.T) {
+		c := testClient(t, path)
+		c.courseService = &sampleCatalog{}
+		m := newAppModel(t.Context(), c)
+		defer m.workers.Wait()
+		if m.modal != modalNone || c.settings.ActiveID != second {
+			t.Fatal("last account not restored")
 		}
-		_, cookies, err := c.accountService.LoadLearningSession(a.ID)
-		if err != nil || len(cookies) != 1 || cookies[0].Value != "platform-"+a.Account {
-			t.Fatal("wrong session after reopening")
+		for _, a := range m.accounts {
+			_, cookies, err := accountpkg.NewService(c.db).LoadLearningSession(a.ID)
+			if err != nil || len(cookies) != 1 || cookies[0].Value != "uid-"+a.Account {
+				t.Fatal("wrong session", err)
+			}
 		}
-	}
-
+		press(m, "a", "up", "enter")
+		if c.settings.ActiveID != first {
+			t.Fatal("switch not applied")
+		}
+	})
+	c := testClient(t, path)
+	c.courseService = &sampleCatalog{}
 	m := newAppModel(t.Context(), c)
-	m.width, m.height = 120, 34
-	pressKey(m, "down")
-	pressKey(m, "enter")
-	if c.activeID != accounts[1].ID {
-		t.Fatalf("activeID = %s, want %s", c.activeID, accounts[1].ID)
+	defer m.workers.Wait()
+	if c.settings.ActiveID != first {
+		t.Fatal("switch not saved")
 	}
-	if !strings.Contains(m.View(), "测试用户"+accounts[1].Account) {
-		t.Fatalf("view missing active user:\n%s", m.View())
-	}
-
-	pressKey(m, "d")
-	typeString(m, "no")
-	pressKey(m, "enter")
+	press(m, "a", "d", "no", "enter")
 	if m.modal != modalDeleteAccount {
-		t.Fatal("delete modal closed on invalid confirmation")
+		t.Fatal("confirmed incorrectly")
 	}
-	pressKey(m, "esc")
-
-	pressKey(m, "d")
-	typeString(m, "DELETE")
-	pressKey(m, "enter")
-	remaining, err := c.accounts()
-	if err != nil || len(remaining) != 1 || remaining[0].ID != accounts[0].ID {
-		t.Fatalf("remaining accounts = %+v, err=%v", remaining, err)
+	press(m, "esc", "d", "DELETE", "enter")
+	if len(m.accounts) != 1 || c.settings.ActiveID != second {
+		t.Fatal(m.View())
 	}
-}
-
-type testActivity struct {
-	started, stopped chan struct{}
-	progress         func(activity.ProgressUpdate)
-}
-
-func (*testActivity) Login() error { return nil }
-
-func (a *testActivity) SetProgressReporter(f func(activity.ProgressUpdate)) { a.progress = f }
-
-func (a *testActivity) Run(ctx context.Context) activity.RunSummary {
-	a.progress(activity.ProgressUpdate{TotalUnits: 2, CompletedUnits: 1, Message: "任务测试中"})
-	close(a.started)
-	<-ctx.Done()
-	close(a.stopped)
-	return activity.RunSummary{Err: ctx.Err()}
-}
-
-func TestMenuTaskLifecycle(t *testing.T) {
-	s := testClient(t, filepath.Join(t.TempDir(), "local.db"))
-	password := "local-password"
-	account, err := s.accountService.EnsureLearningAccountWithSession(accountpkg.EnsureLearningAccountInput{LoginAccount: "18800000000", Password: &password})
-	if err != nil {
-		t.Fatal(err)
+	var count int64
+	if err := c.db.Model(&model.CookiePO{}).Where("account_id = ?", first).Count(&count).Error; err != nil || count != 0 {
+		t.Fatal("orphan cookies", err)
 	}
-	s.courseService.SetContextPullers(nil, nil)
-	s.courseService.SetWarm(false)
-	s.taskManager.SetCurrentTime(func() time.Time { return time.Date(2026, 8, 3, 10, 0, 0, 0, time.FixedZone("CST", 8*60*60)) })
-	s.taskManager.CoursePuller = func(config.User) ([]aggregation.Course, error) {
-		return []aggregation.Course{{Key: "class-local", CourseName: "本地课程", CourseTeacher: "测试教师", JobFinishCount: 1, JobCount: 2}}, nil
-	}
-	s.taskManager.CourseDetailer = func(config.User, string) (*course.Detail, error) {
-		return &course.Detail{
-			Course:     aggregation.Course{Key: "class-local", CourseName: "本地课程"},
-			TaskPoints: []course.TaskPoint{{ID: "point-local", Kind: "video", Module: "insertvideo", Title: "第一节视频", IsTaskPoint: true}},
-		}, nil
-	}
-
-	act := &testActivity{started: make(chan struct{}), stopped: make(chan struct{})}
-	s.taskManager.ActivityFactory = func(string, config.User) task.Activity { return act }
-
-	m := newAppModel(t.Context(), s)
-	m.width, m.height = 120, 34
-	m.resizeComponents()
-
-	pressKey(m, "3")
-	if !strings.Contains(m.View(), "暂无任务") {
-		t.Fatalf("expected empty tasks state:\n%s", m.View())
-	}
-
-	pressKey(m, "2")
-	if !strings.Contains(m.View(), "本地课程") {
-		t.Fatalf("expected course in list:\n%s", m.View())
-	}
-	pressKey(m, "enter")
-	if !strings.Contains(m.View(), "第一节视频") {
-		t.Fatalf("expected course detail modal:\n%s", m.View())
-	}
-	pressKey(m, "esc")
-
-	pressKey(m, " ")
-	pressKey(m, "s")
-	pressKey(m, "enter")
-	pressKey(m, "n")
-	pressKey(m, "enter")
-	pressKey(m, "y")
-
-	select {
-	case <-act.started:
-	case <-time.After(4 * time.Second):
-		t.Fatalf("task did not start, view:\n%s", m.View())
-	}
-
-	if err := s.deleteAccount(account.ID); err == nil {
-		t.Fatal("deleted active account")
-	}
-
-	var row model.TaskPO
-	if err := s.db.First(&row).Error; err != nil {
-		t.Fatal(err)
-	}
-	s.logHub.Append(row.ID, "任务日志\x1b[2J")
-
-	pressKey(m, "3")
-	pressKey(m, "r")
-	view := m.View()
-	if !strings.Contains(view, "1/2") || !strings.Contains(view, "任务日志") || strings.Contains(view, "\x1b[2J") {
-		t.Fatalf("unexpected task view:\n%s", view)
-	}
-
-	pressKey(m, "x")
-	pressKey(m, "y")
-	select {
-	case <-act.stopped:
-	case <-time.After(4 * time.Second):
-		t.Fatalf("task did not stop, view:\n%s", m.View())
+	if err := c.deleteAccount(second); err != nil || c.settings.ActiveID != "" {
+		t.Fatal("last deletion", err)
 	}
 }
 
-func TestLocalAccountDeletionIsAtomic(t *testing.T) {
-	s := testClient(t, filepath.Join(t.TempDir(), "local.db"))
-	account, err := s.accountService.EnsureLearningAccountWithSession(accountpkg.EnsureLearningAccountInput{LoginAccount: "18800000000"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	rows := []any{
-		&model.TaskPO{ID: "completed-task", AccountID: account.ID, Status: model.TaskStatusSuccess, ConfigSnapshotJSON: "{}"},
-		&model.TaskPointCompletionPO{TaskID: "completed-task", PointHash: "completed-point"},
-	}
-	for _, row := range rows {
-		if err := s.db.Create(row).Error; err != nil {
-			t.Fatal(err)
+func TestSettingsFormSQLite(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "local.db")
+	t.Run("save", func(t *testing.T) {
+		c := testClient(t, path)
+		m := newAppModel(t.Context(), c)
+		m.openSettings()
+		m.fields[0].SetValue("0")
+		m.Update(tea.KeyMsg{Type: tea.KeyCtrlS})
+		if m.modal != modalSettings || m.notice == "" || c.settings.WorkerCount != 3 {
+			t.Fatal("invalid worker count saved")
 		}
-	}
-	if err := s.deleteAccount(account.ID); err != nil {
-		t.Fatal(err)
-	}
-	for _, row := range append(rows, &model.AccountPO{}) {
-		var count int64
-		if err := s.db.Model(row).Count(&count).Error; err != nil {
-			t.Fatal(err)
+		m.fields[0].SetValue("6")
+		press(m, "down", "http://localhost:8080/bank", "down", "https://ai.example/v1", "down", "key-do-not-show", "down", "model", "down", "right")
+		if strings.Contains(m.View(), "key-do-not-show") || !strings.Contains(m.View(), "Responses") {
+			t.Fatal("AI form not masked or wrong protocol")
 		}
-		if count != 0 {
-			t.Fatalf("%T rows = %d, want 0", row, count)
+		m.Update(tea.KeyMsg{Type: tea.KeyCtrlS})
+		if m.modal != modalNone {
+			t.Fatal(m.notice)
 		}
+	})
+	s := testClient(t, path).settings
+	if s.WorkerCount != 6 || s.AIBaseURL != "https://ai.example/v1" || s.AIProtocol != config.Responses || s.AIModel != "model" || s.AIKey != "key-do-not-show" || s.QuestionBankURL != "http://localhost:8080/bank" {
+		t.Fatal("missing settings")
 	}
 }
 
-func TestMenuKeyboardAndWheelNavigation(t *testing.T) {
-	m := newAppModel(context.Background(), testClient(t, filepath.Join(t.TempDir(), "local.db")))
-	for _, mode := range []loginMode{loginPassword, loginSMS} {
-		m.prepareLoginInputs(mode)
-		m.Update(keyMsg("down"))
-		typeString(m, "23")
-		m.Update(keyMsg("up"))
-		typeString(m, "1")
-		fields := m.loginInputs()
-		if fields[0].Value() != "1" || fields[1].Value() != "23" {
-			t.Fatalf("输入焦点错误: %d", mode)
-		}
+func TestCourseNavigationAndStaleRequests(t *testing.T) {
+	m := sampleModel(t)
+	old := m.generation
+	m.Update(tea.MouseMsg{Button: tea.MouseButtonLeft, Y: 2})
+	if m.focused || m.cursor != 0 {
+		t.Fatal("click moved focus")
 	}
-	m.activeTab = tabSettings
-	m.Update(keyMsg("down"))
 	m.Update(tea.MouseMsg{Button: tea.MouseButtonWheelDown})
-	if m.settingCursor != settingRowQBAPIKey {
-		t.Fatal("设置项移动错误")
+	if m.cursor != 1 || m.detail != nil {
+		t.Fatal(m.View())
 	}
-	m.Update(tea.MouseMsg{Button: tea.MouseButtonWheelUp})
-	m.Update(keyMsg("k"))
-	m.Update(keyMsg("up"))
-	if m.settingCursor != 0 {
-		t.Fatal("光标越界")
+	m.Update(detailMsg{gen: old, data: &course.Detail{Course: m.visible[0]}})
+	if m.detail != nil {
+		t.Fatal("stale detail displayed")
 	}
-	m.openAIModal(-1)
-	for _, v := range []string{"A", "B", "C", "D"} {
-		typeString(m, v)
-		m.Update(keyMsg("tab"))
+	press(m, "/", "李", "enter")
+	if len(m.visible) != 1 || m.visible[0].Key != "a" {
+		t.Fatal("search failed")
 	}
-	if m.aiFocus != 0 || m.aiNameIn.Value() != "A" || m.aiBaseURLIn.Value() != "B" || m.aiAPIKeyIn.Value() != "C" || m.aiModelIn.Value() != "D" {
-		t.Fatal("AI 输入焦点错误")
+	prev := m.generation
+	cmd := press(m, "r")
+	m.Update(catalogMsg{gen: prev, data: course.CatalogResult{}})
+	if !m.loading {
+		t.Fatal("stale catalog displayed")
 	}
+	m.Update(cmd())
+	if m.client.courseService.(*sampleCatalog).invalidated != m.client.settings.ActiveID || len(m.visible) != 2 {
+		t.Fatal("refresh failed")
+	}
+}
+
+func TestTargetSelection(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		keys     []string
+		kind     string
+		ids      []string
+		chapters []int
+	}{
+		{"chapter", nil, config.TaskKindTaskPoints, []string{"doc", "test"}, []int{1}},
+		{"point", []string{"down"}, config.TaskKindTaskPoints, []string{"test"}, []int{1}},
+		{"work", []string{"tab"}, config.TaskKindWorks, []string{course.WorkID("a", aggregation.Work{Name: "作业一"})}, nil},
+		{"exam", []string{"tab", "tab"}, config.TaskKindExams, []string{course.ExamID("a", aggregation.Exam{Name: "期中"})}, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			m := sampleModel(t)
+			var got config.Batch
+			m.client.run = func(_ context.Context, user config.Batch, _ config.AppConfig, _ func(string), _ func(activity.ProgressUpdate)) activity.RunSummary {
+				got = user
+				return activity.RunSummary{CompletedCourses: 1}
+			}
+			press(m, "enter", "s")
+			if m.modal == modalStart {
+				t.Fatal("empty selection would expand to whole course")
+			}
+			press(m, tc.keys...)
+			cmd := press(m, " ", "s", "enter")
+			if cmd == nil {
+				t.Fatal(m.View())
+			}
+			m.Update(cmd())
+			if got.Target == nil || got.Target.ClassID != "a" || !slices.Equal(got.Target.ItemIDs, tc.ids) || !slices.Equal(got.Target.ChapterIDs, tc.chapters) || got.Kind != tc.kind || got.WorkAutoSubmit != 0 || got.ExamAutoSubmit != 0 {
+				t.Fatalf("target changed: %v", got.Target)
+			}
+			if !strings.Contains(m.View(), "已完成") {
+				t.Fatal(m.View())
+			}
+		})
+	}
+}
+
+func TestSingleBatchLiveLogsAndFailures(t *testing.T) {
+	m := sampleModel(t)
+	release := make(chan struct{})
+	m.client.run = func(ctx context.Context, u config.Batch, cfg config.AppConfig, log func(string), progress func(activity.ProgressUpdate)) activity.RunSummary {
+		if !slices.Equal(u.Courses, []string{"a", "b"}) || u.Target != nil || cfg.WorkerCount != 3 {
+			t.Error("wrong course selection")
+		}
+		log("实时日志 token=secret-val")
+		progress(activity.ProgressUpdate{CourseKey: "a", CurrentCourse: "高等数学", CurrentTitle: "第一讲"})
+		select {
+		case <-ctx.Done():
+		case <-release:
+		}
+		return activity.RunSummary{CompletedCourses: 1, FailedCourses: 1, FailedUnits: 2, Failures: []string{"无法获取讲义", "第一讲失败"}}
+	}
+	cmd := press(m, " ", "down", " ", "s", "enter")
+	_, cmd = m.Update(cmd())
+	_, cmd = m.Update(cmd())
+	press(m, "esc", "a", ",", "s", "r", "enter", "tab")
+	if m.modal != modalNone || m.batch == nil || m.beginBatch(config.Batch{Courses: []string{"c"}}) != nil {
+		t.Fatal("unlocked running batch")
+	}
+	if !strings.Contains(m.View(), "实时日志") || !strings.Contains(m.View(), "第一讲") || strings.Contains(m.View(), "secret-val") {
+		t.Fatal(m.View())
+	}
+	close(release)
+	m.Update(cmd())
+	if !strings.Contains(m.View(), "失败明细") || !strings.Contains(m.View(), "无法获取讲义") || !strings.Contains(m.View(), "第一讲失败") {
+		t.Fatal(m.View())
+	}
+	press(m, "enter")
+	if m.batch != nil || len(m.selected) > 0 || m.modal != modalNone {
+		t.Fatal("did not return to courses")
+	}
+}
+
+func TestQuitCancelsFullLogChannel(t *testing.T) {
+	m := sampleModel(t)
+	started := make(chan struct{})
+	finished := make(chan struct{})
+	m.client.run = func(ctx context.Context, _ config.Batch, _ config.AppConfig, log func(string), _ func(activity.ProgressUpdate)) activity.RunSummary {
+		close(started)
+		for i := 0; i < 200; i++ {
+			log("line")
+		}
+		<-ctx.Done()
+		close(finished)
+		return activity.RunSummary{Err: ctx.Err()}
+	}
+	press(m, "s", "enter")
+	<-started
+	if _, ok := press(m, "q")().(tea.QuitMsg); !ok {
+		t.Fatal("quit ignored")
+	}
+	select {
+	case <-finished:
+	case <-time.After(time.Second):
+		t.Fatal("batch not canceled")
+	}
+}
+
+func TestTerminalLayouts(t *testing.T) {
+	m := sampleModel(t)
+	m.visible[0].CourseTeacher = strings.Repeat("李老师", 9)
+	check := func(name string) {
+		t.Helper()
+		for _, size := range [][2]int{{110, 32}, {80, 24}, {72, 16}, {60, 20}, {34, 12}} {
+			m.Update(tea.WindowSizeMsg{Width: size[0], Height: size[1]})
+			s := m.View()
+			if w, h := lipgloss.Width(s), lipgloss.Height(s); w != size[0] || h != size[1] {
+				t.Errorf("%s %v => %dx%d", name, size, w, h)
+			}
+
+		}
+	}
+	check("courses")
+	press(m, "/", "高")
+	check("search")
+	press(m, "esc", ",")
+	m.fields[1].SetValue("http://localhost/" + strings.Repeat("a", 70))
+	check("settings")
+	press(m, "esc", "s")
+	check("start")
+	press(m, "esc", "a", "d")
+	check("delete")
+	press(m, "esc", "n")
+	defer m.cancelQR()
+	m.loginPasswordIn.SetValue(strings.Repeat("a", 64))
+	m.loginError = "登录失败"
+	check("login")
+	press(m, "esc")
+	m.batch = &batchView{kind: "任务点", total: 2, logs: []string{"正在读取章节", strings.Repeat("任务进度", 40)}}
+	check("running")
 }

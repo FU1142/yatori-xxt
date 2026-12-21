@@ -19,16 +19,14 @@ func TestSessionCookieRoundTrip(t *testing.T) {
 		Name: "UID", Value: "cookie-value", Domain: ".chaoxing.com", Path: "/passport",
 		Expires: expires, MaxAge: 3600, Secure: true, HttpOnly: true, SameSite: http.SameSiteLaxMode,
 	}}
-	encoded, err := encodeCookies(original)
+	service, _ := newAccountTestService(t)
+	acc, err := service.EnsureLearningAccountWithSession(EnsureLearningAccountInput{LoginAccount: "user", Cookies: original})
 	if err != nil {
-		t.Fatalf("encode cookies: %v", err)
+		t.Fatal(err)
 	}
-	if !strings.Contains(encoded, "cookie-value") {
-		t.Fatalf("plain cookie storage = %q", encoded)
-	}
-	decoded, err := decodeCookies(encoded)
+	_, decoded, err := service.LoadLearningSession(acc.ID)
 	if err != nil {
-		t.Fatalf("decode cookies: %v", err)
+		t.Fatal(err)
 	}
 	if len(decoded) != 1 {
 		t.Fatalf("cookies = %#v", decoded)
@@ -79,8 +77,8 @@ func TestEnsureLearningAccountMergesIdentityAndPreservesPassword(t *testing.T) {
 	if loaded.Password != password || len(loadedCookies) != 1 || loadedCookies[0].Value != "puid-1" {
 		t.Fatalf("loaded = %#v, cookies = %#v", loaded, loadedCookies)
 	}
-	if loaded.SessionCookies != "" {
-		t.Fatalf("session cookies leaked in loaded account: %q", loaded.SessionCookies)
+	if len(loaded.Cookies) != 0 {
+		t.Fatalf("session cookies leaked in loaded account: %v", loaded.Cookies)
 	}
 }
 
@@ -133,7 +131,7 @@ func newAccountTestService(t *testing.T) (*Service, *gorm.DB) {
 			t.Errorf("close db: %v", err)
 		}
 	})
-	if err := db.AutoMigrate(&model.AccountPO{}, &model.TaskPO{}); err != nil {
+	if err := db.AutoMigrate(&model.AccountPO{}, &model.CookiePO{}); err != nil {
 		t.Fatalf("migrate db: %v", err)
 	}
 	return NewService(db), db

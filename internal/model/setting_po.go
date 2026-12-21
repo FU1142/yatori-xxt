@@ -1,13 +1,11 @@
 package model
 
-import "time"
+import "github.com/yatori-dev/yatori-xxt/internal/config"
 
 type SettingPO struct {
-	Key       string    `gorm:"primaryKey;column:key"`
-	Value     string    `gorm:"not null;default:'';column:value"`
-	UpdatedAt time.Time `gorm:"column:updated_at"`
+	ID               int `gorm:"primaryKey;autoIncrement:false;check:id = 1"`
+	ActiveID         string
+	config.AppConfig `gorm:"embedded"`
 }
 
-func (SettingPO) TableName() string {
-	return "settings"
-}
+func (SettingPO) TableName() string { return "settings" }

@@ -3,14 +3,10 @@ package main
 import (
 	"context"
 	"fmt"
-	"log"
 	"os"
 	"os/signal"
 	"path/filepath"
-	"strings"
 	"syscall"
-
-	"gorm.io/gorm/logger"
 
 	"github.com/yatori-dev/yatori-xxt/internal/tui"
 )
@@ -19,15 +15,6 @@ func useExecutableDirectory() error {
 	exe, err := os.Executable()
 	if err != nil {
 		return err
-	}
-	if path := strings.TrimSpace(os.Getenv("YATORI_CONFIG")); path != "" && !filepath.IsAbs(path) {
-		abs, err := filepath.Abs(path)
-		if err != nil {
-			return err
-		}
-		if err := os.Setenv("YATORI_CONFIG", abs); err != nil {
-			return err
-		}
 	}
 	return os.Chdir(filepath.Dir(exe))
 }
@@ -41,7 +28,7 @@ func main() {
 		fmt.Fprintln(os.Stderr, "用法：yatori-xxt")
 		os.Exit(2)
 	}
-	logger.Default = logger.New(log.New(os.Stderr, "", log.LstdFlags), logger.Config{LogLevel: logger.Warn})
+
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	err := tui.Run(ctx, os.Stdin, os.Stdout, os.Stderr)
 	stop()
