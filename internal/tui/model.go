@@ -129,17 +129,18 @@ type loginForm struct {
 func newInput(placeholder string, limit, width int, secret bool) textinput.Model {
 	in := textinput.New()
 	in.Placeholder, in.CharLimit, in.Width = placeholder, limit, width
-	in.Prompt = ""
+	in.Prompt = "│ "
 	if secret {
 		in.EchoMode, in.EchoCharacter = textinput.EchoPassword, '*'
 	}
+	applyInputStyle(&in, false)
 	return in
 }
 
 func newAppModel(ctx context.Context, c *client) *appModel {
 	sp := spinner.New()
 	sp.Spinner = spinner.MiniDot
-	sp.Style = styleAccent
+	sp.Style = styleSecondary
 	m := &appModel{client: c, ctx: ctx, width: 110, height: 32, spinner: sp}
 	m.loginForm = loginForm{
 		loginAccountIn:  newInput("请输入手机号", 256, 38, false),
@@ -204,7 +205,7 @@ func resizeInput(f *textinput.Model, w int) {
 
 func (m *appModel) resizeComponents() {
 	for _, f := range []*textinput.Model{&m.loginAccountIn, &m.loginPasswordIn, &m.loginPhoneIn, &m.loginSMSCodeIn, &m.deleteInput} {
-		resizeInput(f, min(29, m.width-17))
+		resizeInput(f, min(26, m.width-20))
 	}
 	resizeInput(&m.filter, m.searchWidth())
 	m.resizeSettings()
@@ -284,48 +285,68 @@ func (m *appModel) View() string {
 	if m.width < 34 || m.height < 12 {
 		return truncateDisplay("Yatori  请放大终端", m.width)
 	}
-	name := "未登录"
+	left := " " + styleBrandBadge.Render("Yatori")
+	var right string
 	if a, ok := m.activeAccount(); ok {
-		name = accountName(a)
+		name := accountName(a)
 		if a.SchoolName != "" {
 			name += " / " + clean(a.SchoolName)
 		}
+		right = styleAccountPillActive.Render("● "+truncateDisplay(name, max(4, m.width-16))) + " "
+	} else {
+		right = styleAccountPillEmpty.Render("○ 未登录") + " "
 	}
-	left := styleAccent.Render(" Yatori")
-	right := styleMuted.Render(truncateDisplay(name, m.width-12) + " ")
 	header := spread(left, right, m.width)
-	body, footer := "", ""
+	body := ""
+	var hints []string
 	switch {
 	case m.batch != nil:
-		body, footer = m.batchView()
+		body, hints = m.batchView()
 	case m.modal == modalLogin:
 		body = m.renderLoginCard()
-		footer = "F1 账号   F2 短信   F5 刷新二维码   Enter 确认   Ctrl+C 退出"
+		hints = []string{
+			keyHint("F1", "账密"),
+			keyHint("F2", "短信"),
+			keyHint("F5", "刷新码"),
+			keyHint("Enter", "确认"),
+			keyHint("Ctrl+C", "退出"),
+		}
 		if len(m.accounts) > 0 {
-			footer += "   Esc 返回"
+			hints = append(hints, keyHint("Esc", "返回"))
 		}
 	case m.modal == modalAccounts:
 		body = m.renderAccountsView()
-		footer = "Enter 切换   n 新增   d 删除   Esc 返回"
+		hints = []string{
+			keyHint("Enter", "切换"),
+			keyHint("n", "新增"),
+			keyHint("d", "删除"),
+			keyHint("Esc", "返回"),
+		}
 	case m.modal == modalDeleteAccount:
 		body = m.renderDeleteModal()
-		footer = "Enter 确认   Esc 取消"
+		hints = []string{
+			keyHint("Enter", "确认删除"),
+			keyHint("Esc", "取消"),
+		}
 	case m.modal == modalSettings:
-		body, footer = m.settingsView()
+		body, hints = m.settingsView()
 	case m.modal == modalStart:
-		body, footer = m.startView()
+		body, hints = m.startView()
 	default:
-		body, footer = m.courseView()
-	}
-	if m.notice != "" {
-		footer = m.notice
+		body, hints = m.courseView()
 	}
 	body = lipgloss.Place(m.width, m.contentHeight(), lipgloss.Center, lipgloss.Center, body)
-	bar := styleMuted
+	var footer string
 	if m.notice != "" {
-		bar = styleWarning
+		toast := styleToastWarn
+		if m.notice == "已保存" {
+			toast = styleToastSuccess
+		}
+		footer = toast.Render(truncateDisplay(m.notice, max(1, m.width-4)))
+	} else {
+		footer = formatKeyBar(hints, m.width-2)
 	}
-	return header + "\n" + styleHeaderRule.Render(strings.Repeat("─", m.width)) + "\n" + body + "\n\n " + bar.Render(truncateDisplay(footer, m.width-2))
+	return header + "\n" + styleHeaderRule.Render(strings.Repeat("─", m.width)) + "\n" + body + "\n\n " + footer
 }
 
 func move(pos, count int, key string) int {

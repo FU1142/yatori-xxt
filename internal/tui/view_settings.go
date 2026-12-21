@@ -30,7 +30,7 @@ func (m *appModel) openSettings() tea.Cmd {
 
 func (m *appModel) resizeSettings() {
 	for i := range m.fields {
-		resizeInput(&m.fields[i], min(68, m.width-6)-14)
+		resizeInput(&m.fields[i], min(68, m.width-6)-20)
 	}
 }
 
@@ -92,28 +92,51 @@ func (m *appModel) updateSettings(msg tea.KeyMsg) tea.Cmd {
 	return nil
 }
 
-func (m *appModel) settingsView() (string, string) {
+func (m *appModel) settingsView() (string, []string) {
 	w := min(68, m.width-6)
+	inner := w - 4
 	var lines []string
-	if m.contentHeight() >= 10 {
-		lines = append(lines, styleAccent.Render("设置"), "")
+	if m.contentHeight() >= 11 {
+		lines = append(lines, stylePanelTitle.Render("全局设置"), styleHeaderRule.Render(strings.Repeat("─", inner)))
 	}
 	for i, name := range []string{"课程并发", "题库 URL", "AI 地址", "AI 密钥", "AI 模型", "AI 协议"} {
-		label := styleMuted.Render(padRight(name, 11))
-		if i == m.field {
-			label = styleAccent.Render(padRight(name, 11))
+		focused := i == m.field
+		var label string
+		if focused {
+			label = styleAccent.Render("▸ " + padRight(name, 10))
+		} else {
+			label = styleMuted.Render("  " + padRight(name, 10))
 		}
 		var value string
 		if i < len(m.fields) {
-			value = m.fields[i].View()
-		} else {
-			value = "Chat Completions"
-			if m.protocol == config.Responses {
-				value = "Responses"
+			prompt := "│ "
+			if focused {
+				prompt = "▎ "
 			}
-			value = truncateDisplay(value, w-13)
+			value = renderInputView(m.fields[i], prompt, focused, max(8, inner-12))
+		} else {
+			chatStyle, respStyle := styleTabInactive, styleTabInactive
+			if m.protocol == config.Responses {
+				respStyle = styleTabActive
+			} else {
+				chatStyle = styleTabActive
+			}
+			if inner-12 >= 32 {
+				value = chatStyle.Render("Chat Completions") + " " + respStyle.Render("Responses")
+			} else {
+				name := "Chat Completions"
+				if m.protocol == config.Responses {
+					name = "Responses"
+				}
+				value = styleTabActiveCompact.Render(truncateDisplay(name, max(4, inner-12)))
+			}
 		}
 		lines = append(lines, label+value)
 	}
-	return stylePanelFocused.Width(w).Render(strings.Join(lines, "\n")), "Ctrl+S 保存   Esc 取消   ↑↓ 移动   ←→ 切换协议"
+	return stylePanelFocused.Width(w - 2).Render(strings.Join(lines, "\n")), []string{
+		keyHint("Ctrl+S", "保存"),
+		keyHint("Esc", "取消"),
+		keyHint("↑↓", "移动"),
+		keyHint("←→", "切换协议"),
+	}
 }

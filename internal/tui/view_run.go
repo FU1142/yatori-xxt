@@ -13,6 +13,7 @@ import (
 )
 
 type batchView struct {
+	kindKey  string
 	kind     string
 	total    int
 	cancel   context.CancelFunc
@@ -33,7 +34,7 @@ func (m *appModel) beginBatch(user config.Batch) tea.Cmd {
 	m.stopRequests()
 	m.modal = modalNone
 	ctx, cancel := context.WithCancel(m.ctx)
-	b := &batchView{kind: labels[user.Kind], total: len(user.Courses), cancel: cancel, events: make(chan tea.Msg, 64), progress: map[string]activity.ProgressUpdate{}, logs: []string{"正在获取课程"}}
+	b := &batchView{kindKey: user.Kind, kind: labels[user.Kind], total: len(user.Courses), cancel: cancel, events: make(chan tea.Msg, 64), progress: map[string]activity.ProgressUpdate{}, logs: []string{"正在获取课程"}}
 	m.batch = b
 	cfg := m.client.settings.AppConfig
 	send := func(msg tea.Msg) {
@@ -113,22 +114,31 @@ func (m *appModel) updateBatch(msg tea.Msg) tea.Cmd {
 	return nil
 }
 
-func (m *appModel) batchView() (string, string) {
+func (m *appModel) batchView() (string, []string) {
 	b := m.batch
 	h, w := m.contentHeight(), m.width
-	state := styleAccent.Render("进行中")
-	footer := "↑↓ 日志   G 跟随   x 停止   q 退出"
+	state := styleBadgeInfo.Render(m.spinner.View() + " 进行中")
+	hints := []string{
+		keyHint("↑↓", "日志"),
+		keyHint("G", "跟随"),
+		keyHint("x", "停止"),
+		keyHint("q", "退出"),
+	}
 	completed, failed, finished := 0, 0, 0
 	current := "正在获取课程"
 	if result := b.result; result != nil {
 		completed, failed = result.CompletedUnits, result.FailedUnits
 		finished = result.CompletedCourses + result.FailedCourses
 		current = fmt.Sprintf("课程   已完成 %d   失败 %d", result.CompletedCourses, result.FailedCourses)
-		state = styleSuccess.Render("已完成")
+		state = styleBadgeSuccess.Render("已完成")
 		if result.Err != nil || result.FailedCourses > 0 || failed > 0 {
-			state = styleDanger.Render("失败")
+			state = styleBadgeDanger.Render("失败")
 		}
-		footer = "↑↓ 查看日志   Enter 返回课程   q 退出"
+		hints = []string{
+			keyHint("↑↓", "查看日志"),
+			keyHint("Enter", "返回课程"),
+			keyHint("q", "退出"),
+		}
 	} else {
 		for _, p := range b.progress {
 			completed += p.CompletedUnits
@@ -141,23 +151,31 @@ func (m *appModel) batchView() (string, string) {
 			current = strings.TrimSpace(strings.Join([]string{p.CurrentCourse, p.CurrentChapter, p.CurrentTitle, p.Message}, "  "))
 		}
 	}
-	heading := fmt.Sprintf("%s  %s  %d/%d 门", state, b.kind, finished, b.total)
-	stats := fmt.Sprintf("完成 %d  失败 %d", completed, failed)
-	if lipgloss.Width(heading+stats)+1 <= w-4 {
+	kindTag := kindBadge(b.kindKey)
+	if b.kindKey == "" && b.kind != "" {
+		kindTag = styleBadgePrimary.Render(b.kind)
+	}
+	heading := fmt.Sprintf("%s %s  %s", state, kindTag, styleTextStrong.Render(fmt.Sprintf("%d/%d 门", finished, b.total)))
+	failStyle := styleMuted
+	if failed > 0 {
+		failStyle = styleDanger
+	}
+	stats := styleSuccess.Render(fmt.Sprintf("完成 %d", completed)) + "  " + failStyle.Render(fmt.Sprintf("失败 %d", failed))
+	if lipgloss.Width(heading)+lipgloss.Width(stats)+1 <= w-4 {
 		heading = spread(heading, stats, w-4)
 	}
-	lines := []string{heading, truncateDisplay(current, w-4)}
+	lines := []string{heading, styleTextStrong.Render(truncateDisplay(current, w-4))}
 	if h >= 12 {
 		lines = append(lines, renderProgressBar(finished, b.total, w-4))
 	}
 	top := len(lines) + 2
-	logTitle := "日志"
+	logHeader := stylePanelTitle.Render("实时日志")
 	if b.offset > 0 {
-		logTitle += "  ↑"
+		logHeader += " " + styleBadgeWarn.Render("↑ 已暂停")
 	}
 	count := h - top - 3
 	start := max(0, len(b.logs)-count-b.offset)
 	end := min(len(b.logs), start+count)
-	logView := styleMuted.Render(logTitle) + "\n" + highlightLogLines(b.logs[start:end], w-4)
-	return panel(lines, true, w, top) + "\n" + stylePanel.Width(w-2).Height(h-top-2).Render(logView), footer
+	logView := logHeader + "\n" + highlightLogLines(b.logs[start:end], w-4)
+	return panel(lines, true, w, top) + "\n" + stylePanel.Width(w-2).Height(h-top-2).Render(logView), hints
 }

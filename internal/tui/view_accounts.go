@@ -3,6 +3,7 @@ package tui
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"time"
 
@@ -99,17 +100,38 @@ func (m *appModel) updateAccounts(key string) tea.Cmd {
 
 func (m *appModel) renderAccountsView() string {
 	w := min(m.width-6, 64)
-	rows := []string{styleAccent.Render("账号"), ""}
-	start := max(0, m.accountCursor-m.contentHeight()+6)
-	for i := start; i < min(len(m.accounts), start+m.contentHeight()-5); i++ {
+	header := stylePanelTitle.Render("账号管理") + " " + styleBadgeMuted.Render(fmt.Sprintf("%d", len(m.accounts)))
+	rows := []string{header, styleHeaderRule.Render(strings.Repeat("─", w-4))}
+	start := max(0, m.accountCursor-m.contentHeight()+7)
+	for i := start; i < min(len(m.accounts), start+m.contentHeight()-6); i++ {
 		a := m.accounts[i]
-		title := accountName(a) + "  " + a.Account
-		if a.ID == m.client.settings.ActiveID {
-			title = "* " + title
+		active := a.ID == m.client.settings.ActiveID
+		rightText := ""
+		if active {
+			rightText = "当前"
 		}
-		rows = append(rows, choice(i == m.accountCursor, title, w-6))
+		avail := w - 6 - lipgloss.Width(rightText)
+		if rightText != "" {
+			avail -= 2
+		}
+		name := truncateDisplay(accountName(a), max(4, avail/2))
+		acct := truncateDisplay(clean(a.Account), max(4, avail-lipgloss.Width(name)-2))
+		left := []styledSpan{
+			{text: name, plain: true, bold: active},
+			{text: "  " + acct, fg: colorMuted},
+		}
+		if active {
+			left = append([]styledSpan{{text: "● ", fg: colorSuccess, bold: true}}, left...)
+		} else {
+			left = append([]styledSpan{{text: "○ ", fg: colorSubtle}}, left...)
+		}
+		var right []styledSpan
+		if active {
+			right = []styledSpan{{text: rightText, fg: colorSuccess, bold: true}}
+		}
+		rows = append(rows, renderRow(i == m.accountCursor, left, right, w-4))
 	}
-	return stylePanelFocused.Width(w).Render(strings.Join(rows, "\n"))
+	return stylePanelFocused.Width(w - 2).Render(strings.Join(rows, "\n"))
 }
 
 func (m *appModel) blurLoginInputs() {
@@ -291,37 +313,63 @@ const (
 
 func (m *appModel) renderLoginCard() string {
 	w := min(m.width-8, 38)
-	tabs := []string{"账密登录", "短信登录"}
-	tabs[m.loginMode] = styleAccent.Underline(true).Render(tabs[m.loginMode])
-	lines := []string{strings.Join(tabs, "    "), styleHeaderRule.Render(strings.Repeat("─", w))}
-	labels := [2]string{"账号", "密码"}
-	if m.loginMode == loginSMS {
-		labels = [2]string{"手机号", "验证码"}
+	tabNames := []string{"账密登录", "短信登录"}
+	tabs := make([]string, len(tabNames))
+	for i, name := range tabNames {
+		if i == int(m.loginMode) {
+			tabs[i] = styleTabActive.Render(name)
+		} else {
+			tabs[i] = styleTabInactive.Render(name)
+		}
 	}
+	lines := []string{strings.Join(tabs, " "), styleHeaderRule.Render(strings.Repeat("─", w))}
+	fieldLabels := [2]string{"账号", "密码"}
+	if m.loginMode == loginSMS {
+		fieldLabels = [2]string{"手机号", "验证码"}
+	}
+	boxed := m.contentHeight() >= 16 && w >= 24
 	for i, f := range m.loginInputs() {
-		if m.contentHeight() >= 13 {
+		focused := i == m.loginFocus
+		prompt := "│ "
+		if focused {
+			prompt = "▎ "
+		}
+		if boxed {
 			lines = append(lines, "")
+			label := styleMuted.Render("  " + fieldLabels[i])
+			if focused {
+				label = styleAccent.Render("▸ " + fieldLabels[i])
+			}
+			box := styleInputBlurred
+			if focused {
+				box = styleInputFocused
+			}
+			lines = append(lines, label, box.Width(w-2).Render(renderInputView(*f, prompt, focused, max(8, w-4))))
+		} else {
+			if m.contentHeight() >= 13 {
+				lines = append(lines, "")
+			}
+			label := styleMuted.Render(padRight(fieldLabels[i], 8))
+			if focused {
+				label = styleAccent.Render(padRight(fieldLabels[i], 8))
+			}
+			lines = append(lines, label+renderInputView(*f, prompt, focused, max(8, w-8)))
 		}
-		label := padRight(labels[i], 8)
-		if i == m.loginFocus {
-			label = styleAccent.Render(label)
-		}
-		lines = append(lines, label+f.View())
 	}
 	if m.contentHeight() >= 13 {
 		lines = append(lines, "")
 	}
 	switch {
 	case m.loginBusy:
-		lines = append(lines, m.spinner.View()+" "+styleAccent.Render(truncateDisplay(m.loginStatusText, w-3)))
+		lines = append(lines, renderLoading(m.spinner, m.loginStatusText, w))
 	case m.loginError != "":
 		lines = append(lines, styleDanger.Render(truncateDisplay(m.loginError, w)))
 	case m.loginMode == loginSMS:
-		hint := "回车发送验证码"
 		if m.smsSentPhone != "" && m.smsSentPhone == m.loginPhoneIn.Value() {
-			hint = "验证码已发送"
+			lines = append(lines, styleSuccess.Render("验证码已发送"))
+		} else {
+			lines = append(lines, styleMuted.Render("回车发送验证码"))
 		}
-		lines = append(lines, styleMuted.Render(hint))
 	}
 	form := lipgloss.NewStyle().Width(w).Render(strings.Join(lines, "\n"))
 	qrW, qrH := max(defaultQRBoxW, lipgloss.Width(m.qrASCII)), max(defaultQRBoxH, lipgloss.Height(m.qrASCII))
@@ -330,7 +378,7 @@ func (m *appModel) renderLoginCard() string {
 	}
 	qr := styleMuted.Render("二维码暂不可用")
 	if m.qrLoading {
-		qr = m.spinner.View() + " 正在获取二维码"
+		qr = renderLoading(m.spinner, "正在获取二维码", qrW)
 	} else if m.qrASCII != "" {
 		qr = lipgloss.NewStyle().Background(lipgloss.Color("#FFFFFF")).Foreground(lipgloss.Color("#000000")).Render(m.qrASCII)
 	} else if m.qrError != "" {
@@ -338,7 +386,10 @@ func (m *appModel) renderLoginCard() string {
 	}
 	left := lipgloss.Place(qrW, qrH, lipgloss.Center, lipgloss.Center, qr)
 	if m.contentHeight() >= qrH+3 {
-		status := styleMuted.Render(truncateDisplay(m.qrStatus, qrW))
+		status := styleSecondary.Render(truncateDisplay(m.qrStatus, qrW))
+		if m.qrStatus == "请在手机确认" {
+			status = styleSuccess.Render(truncateDisplay(m.qrStatus, qrW))
+		}
 		if m.qrError != "" && m.qrASCII != "" {
 			status = styleDanger.Render(truncateDisplay(m.qrError, qrW))
 		}
@@ -550,9 +601,21 @@ func (m *appModel) updateDelete(msg tea.KeyMsg) tea.Cmd {
 
 func (m *appModel) renderDeleteModal() string {
 	w := min(m.width-6, 52)
-	lines := []string{styleDanger.Render("删除本地账号"), truncateDisplay(accountName(m.deleteTarget), w-2), "", m.deleteInput.View()}
-	if m.deleteError != "" {
-		lines = append(lines, styleDanger.Render(truncateDisplay(m.deleteError, w-2)))
+	inner := w - 4
+	var inputView string
+	if m.contentHeight() >= 11 && inner >= 20 {
+		inputView = styleInputFocused.BorderForeground(colorDanger).Width(inner - 2).Render(renderInputView(m.deleteInput, "▎ ", true, max(8, inner-4)))
+	} else {
+		inputView = renderInputView(m.deleteInput, "▎ ", true, max(8, inner))
 	}
-	return stylePanel.Width(w).BorderForeground(styleDanger.GetForeground()).Render(strings.Join(lines, "\n"))
+	lines := []string{
+		styleBadgeDanger.Render("删除本地账号"),
+		styleTextStrong.Render(truncateDisplay(accountName(m.deleteTarget), inner)),
+		"",
+		inputView,
+	}
+	if m.deleteError != "" {
+		lines = append(lines, styleDanger.Render(truncateDisplay(m.deleteError, inner)))
+	}
+	return stylePanelDanger.Width(w - 2).Render(strings.Join(lines, "\n"))
 }
