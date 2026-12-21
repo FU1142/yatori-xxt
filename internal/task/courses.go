@@ -16,10 +16,6 @@ type taskCourseSelection struct {
 	names map[string]string
 }
 
-func taskCourseSelectionFromShared(selection courseselect.Selection) taskCourseSelection {
-	return taskCourseSelection{keys: selection.Keys, names: selection.Names}
-}
-
 func (s taskCourseSelection) CourseNames() []string {
 	if len(s.names) == 0 {
 		return nil
@@ -58,36 +54,36 @@ func courseDisplayName(name string) string {
 }
 
 func selectTaskCourses(courses []aggregation.Course, custom config.CoursesCustom) taskCourseSelection {
-	items := make([]courseselect.Course, 0, len(courses))
+	selection := taskCourseSelection{keys: map[string]struct{}{}, names: map[string]string{}}
 	for _, item := range courses {
-		items = append(items, courseselect.Course{Key: item.Key, Name: item.CourseName})
+		key := courseselect.Normalize(item.Key)
+		if key != "" && courseselect.Allowed(courseselect.Course{Key: item.Key, Name: item.CourseName}, custom.IncludeCourses, custom.ExcludeCourses) {
+			selection.keys[key] = struct{}{}
+			selection.names[key] = item.CourseName
+		}
 	}
-	return taskCourseSelectionFromShared(courseselect.NewSelection(items, custom.IncludeCourses, custom.ExcludeCourses))
+	return selection
 }
 
 func taskTargetCourseSelection(catalog []aggregation.Course, targets []config.TaskTarget) (taskCourseSelection, []aggregation.Course) {
 	selection := taskCourseSelection{keys: make(map[string]struct{}, len(targets)), names: make(map[string]string, len(targets))}
 	for _, target := range targets {
-		selection.keys[normalizeCourseText(target.ClassID)] = struct{}{}
+		selection.keys[courseselect.Normalize(target.ClassID)] = struct{}{}
 	}
 	known := make(map[string]bool, len(catalog))
 	for _, item := range catalog {
-		key := normalizeCourseText(item.Key)
+		key := courseselect.Normalize(item.Key)
 		known[key] = true
 		if _, selected := selection.keys[key]; selected {
 			selection.names[key] = item.CourseName
 		}
 	}
 	for _, target := range targets {
-		if !known[normalizeCourseText(target.ClassID)] {
+		if !known[courseselect.Normalize(target.ClassID)] {
 			catalog = append(catalog, aggregation.Course{Key: target.ClassID})
 		}
 	}
 	return selection, catalog
-}
-
-func normalizeCourseText(value string) string {
-	return courseselect.Normalize(value)
 }
 
 func (m *Manager) courseConflictLocked(accountID, taskID string, courses taskCourseSelection) (string, string, bool) {
@@ -164,56 +160,38 @@ func (m *Manager) ProcessingCourses(accountID string) map[string]string {
 	return processing
 }
 
-func (m *Manager) taskResultCourseNames(task model.TaskPO) []string {
-	var names []string
-	if json.Unmarshal([]byte(task.CourseNamesJSON), &names) == nil && len(names) > 0 {
-		return names
-	}
-	return m.taskResultCourseSelection(task).CourseNames()
-}
-
 func (m *Manager) TaskCourseNames(task model.TaskPO) []string {
 	if m == nil {
 		return nil
 	}
-	return m.taskResultCourseNames(task)
-}
-
-func (m *Manager) taskResultCourseSelection(task model.TaskPO) taskCourseSelection {
+	var names []string
+	if json.Unmarshal([]byte(task.CourseNamesJSON), &names) == nil && len(names) > 0 {
+		return names
+	}
 	m.mu.Lock()
-	if handle := m.handles[task.ID]; handle != nil {
-		selection := handle.courses
-		m.mu.Unlock()
-		if len(selection.names) > 0 {
-			return selection
-		}
-	} else {
-		m.mu.Unlock()
+	handle := m.handles[task.ID]
+	m.mu.Unlock()
+	if handle != nil && len(handle.courses.names) > 0 {
+		return handle.courses.CourseNames()
 	}
 	var snapshot progressSnapshot
 	if json.Unmarshal([]byte(task.ProgressSnapshotJSON), &snapshot) == nil {
-		selection := taskCourseSelection{keys: map[string]struct{}{}, names: map[string]string{}}
-		for key, course := range snapshot.CourseUnits {
-			selection.keys[key] = struct{}{}
-			selection.names[key] = course.CourseName
-		}
-		if len(selection.CourseNames()) > 0 {
-			return selection
+		_, names := courseMetadataFromProgress(snapshot.CourseUnits)
+		if values := (taskCourseSelection{names: names}).CourseNames(); len(values) > 0 {
+			return values
 		}
 	} else {
 		snapshot = progressSnapshot{}
 	}
-	if userConfig, err := m.taskConfig(task); err == nil {
-		selection := fallbackTaskCourseSelection(userConfig)
-		if len(selection.CourseNames()) > 0 {
-			return selection
+	if user, err := m.taskConfig(task); err == nil {
+		if values := fallbackTaskCourseSelection(user).CourseNames(); len(values) > 0 {
+			return values
 		}
 	}
-	name := strings.TrimSpace(snapshot.CurrentCourse)
-	if name == "" || isInternalCourseID(name) {
-		return taskCourseSelection{}
+	if name := strings.TrimSpace(snapshot.CurrentCourse); name != "" && !isInternalCourseID(name) {
+		return []string{name}
 	}
-	return taskCourseSelection{names: map[string]string{name: name}}
+	return nil
 }
 
 func (m *Manager) resolveTaskCourseSelectionWithAccount(accountID string, user config.User) (taskCourseSelection, []aggregation.Course, error) {
@@ -232,20 +210,18 @@ func fallbackTaskCourseSelection(user config.User) taskCourseSelection {
 	knownClassIDs := map[string]struct{}{}
 	for _, item := range user.CoursesCustom.CoursesSettings {
 		name := strings.TrimSpace(item.Name)
-		classID := normalizeCourseText(item.ClassID)
+		classID := courseselect.Normalize(item.ClassID)
 		if name == "" && classID == "" {
 			continue
 		}
 		if classID != "" {
 			knownClassIDs[classID] = struct{}{}
 			selection.keys[classID] = struct{}{}
-			if name != "" && normalizeCourseText(name) != classID && !isInternalCourseID(name) {
+			if name != "" && courseselect.Normalize(name) != classID && !isInternalCourseID(name) {
 				selection.names[classID] = name
 			}
-		} else {
-			if !isInternalCourseID(name) {
-				selection.names[name] = name
-			}
+		} else if !isInternalCourseID(name) {
+			selection.names[name] = name
 		}
 	}
 	for _, value := range user.CoursesCustom.IncludeCourses {
@@ -253,10 +229,10 @@ func fallbackTaskCourseSelection(user config.User) taskCourseSelection {
 		if name == "" {
 			continue
 		}
-		if _, exists := knownClassIDs[normalizeCourseText(name)]; exists {
+		key := courseselect.Normalize(name)
+		if _, exists := knownClassIDs[key]; exists {
 			continue
 		}
-		key := normalizeCourseText(name)
 		selection.keys[key] = struct{}{}
 		if !isInternalCourseID(name) {
 			selection.names[key] = name

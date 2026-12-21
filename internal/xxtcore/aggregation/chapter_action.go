@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"net/url"
 	"regexp"
 	"strconv"
@@ -13,7 +14,6 @@ import (
 
 	"github.com/thedevsaddam/gojsonq"
 	"github.com/yatori-dev/yatori-xxt/internal/xxtcore/api"
-	"github.com/yatori-dev/yatori-xxt/internal/xxtcore/utils"
 	"golang.org/x/net/html"
 )
 
@@ -244,7 +244,7 @@ func FetchChapterPointsContext(ctx context.Context, cache *api.Session, chapters
 				pointObj.LivePoint.UserId = uidFromCookies(cache)
 				pointObj.BBSPoint = bp
 			default:
-				utils.Print(utils.INFO, "未知的任务点类型: ", pointType, fmt.Sprintf("%+v", point))
+				log.Print("未知的任务点类型: ", pointType, fmt.Sprintf("%+v", point))
 				continue
 			}
 			pointObjs = append(pointObjs, pointObj)

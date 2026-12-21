@@ -7,30 +7,6 @@ type Course struct {
 	Name string
 }
 
-type Selection struct {
-	Keys  map[string]struct{}
-	Names map[string]string
-}
-
-func NewSelection(courses []Course, includeCourses []string, excludeCourses []string) Selection {
-	selection := Selection{
-		Keys:  map[string]struct{}{},
-		Names: map[string]string{},
-	}
-	for _, course := range courses {
-		if !Allowed(course, includeCourses, excludeCourses) {
-			continue
-		}
-		key := Normalize(course.Key)
-		if key == "" {
-			continue
-		}
-		selection.Keys[key] = struct{}{}
-		selection.Names[key] = course.Name
-	}
-	return selection
-}
-
 func Allowed(course Course, includeCourses []string, excludeCourses []string) bool {
 	includeSet := TextSet(includeCourses)
 	excludeSet := TextSet(excludeCourses)

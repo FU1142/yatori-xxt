@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	qcore "github.com/yatori-dev/yatori-xxt/internal/xxtcore/question"
-	"github.com/yatori-dev/yatori-xxt/internal/xxtcore/utils"
 	"io"
 	"net/http"
 	"net/url"
@@ -231,7 +230,7 @@ func (cache *Session) SaveWorkAnswerContext(ctx context.Context, question *WorkA
 	if err != nil {
 		return WorkSubmitResponse{}, fmt.Errorf("%w: 读取作业写响应失败: %v", ErrRemoteWriteOutcomeUnknown, err)
 	}
-	utils.CookiesAddNoRepetition(&cache.cookies, res.Cookies())
+	cookiesAddNoRepetition(&cache.cookies, res.Cookies())
 	response := WorkSubmitResponse{Body: string(body), StatusCode: res.StatusCode, ContentType: res.Header.Get("Content-Type"), Location: res.Header.Get("Location")}
 	if res.StatusCode < 200 || res.StatusCode >= 300 {
 		if res.StatusCode == http.StatusFound {

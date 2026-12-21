@@ -15,8 +15,6 @@ import (
 	"strings"
 	"sync"
 	"time"
-
-	"github.com/yatori-dev/yatori-xxt/internal/xxtcore/utils"
 )
 
 const (
@@ -27,7 +25,7 @@ const (
 	ANDROID_VERSION = "Android 16"
 )
 
-var IMEI = utils.TokenHex(16)
+var IMEI = tokenHex(16)
 
 type Session struct {
 	Name, Password, UserID string
@@ -146,13 +144,13 @@ func (cache *Session) LoginContext(ctx context.Context, retry int) (string, erro
 			return "", errors.New("学习通登录响应为空")
 		}
 		if strings.Contains(string(body), "很抱歉，您所浏览的页面暂时不能访问！") {
-			if waitErr := waitForRetry(ctx, time.Duration(retry*5)*time.Second); waitErr != nil {
+			if waitErr := WaitForRetry(ctx, time.Duration(retry*5)*time.Second); waitErr != nil {
 				return "", waitErr
 			}
 			retry--
 			continue
 		}
-		utils.CookiesAddNoRepetition(&cache.cookies, resp.Cookies())
+		cookiesAddNoRepetition(&cache.cookies, resp.Cookies())
 		return string(body), nil
 	}
 }

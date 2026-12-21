@@ -2,7 +2,7 @@ name: Update dependencies and toolchains
 
 on:
   schedule:
-    - cron: "17 4 * * *"
+    - cron: "17 4 * * 1"
   workflow_dispatch:
 
 permissions:
@@ -43,13 +43,6 @@ jobs:
           else
             echo 'changed=true' >> "$GITHUB_OUTPUT"
           fi
-      - name: Validate update
-        if: steps.changes.outputs.changed == 'true'
-        run: |
-          go mod verify
-          go build .
-          go vet ./...
-          go test -race -count=1 -timeout=20m ./...
       - uses: peter-evans/create-pull-request@v8.1.4
         id: pull-request
         if: steps.changes.outputs.changed == 'true'

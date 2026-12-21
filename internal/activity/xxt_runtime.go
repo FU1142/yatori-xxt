@@ -12,16 +12,6 @@ import (
 	xuexitongApi "github.com/yatori-dev/yatori-xxt/internal/xxtcore/api"
 )
 
-func (activity *XXTActivity) runCourse(ctx context.Context, course *aggregation.Course) courseRunResult {
-	executor := newTaskExecutor(activity, activity.taskWorkerCount())
-	defer executor.close()
-	return activity.runCourseWithExecutor(ctx, executor, course)
-}
-
-func (activity *XXTActivity) runCourseWithExecutor(ctx context.Context, executor *taskExecutor, course *aggregation.Course) courseRunResult {
-	return activity.runCourseWithInitialScan(ctx, executor, course, nil)
-}
-
 func (activity *XXTActivity) runCourseWithInitialScan(ctx context.Context, executor *taskExecutor, course *aggregation.Course, initialScan *scanResult) courseRunResult {
 	if err := activity.validateCourseCanRun(course); err != nil {
 		return courseRunResult{err: err}
@@ -251,7 +241,7 @@ func (activity *XXTActivity) runCourseWithInitialScan(ctx context.Context, execu
 				return nil, lockErr
 			}
 			defer release()
-			if activity.defaultCourseWork {
+			if activity.runCourseWork == nil {
 				return activity.runCourseWorkWithExecutor(ctx, executor, course, progressState)
 			}
 			return executor.do(ctx, course, func(jobCtx context.Context, worker *workerSession) (any, error) {
@@ -267,14 +257,14 @@ func (activity *XXTActivity) runCourseWithInitialScan(ctx context.Context, execu
 	}
 	if activity.examEnabled() && course.State != 1 {
 		before := progressState
-		if activity.runCourseExamUnits != nil {
+		if activity.runCourseExamUnits != nil || activity.runCourseExams == nil {
 			value, err := func() (any, error) {
 				release, lockErr := activity.acquireWorkExamSlot(ctx)
 				if lockErr != nil {
 					return nil, lockErr
 				}
 				defer release()
-				if activity.defaultCourseExams {
+				if activity.runCourseExamUnits == nil {
 					return activity.runCourseExamsWithExecutor(ctx, executor, course, progressState)
 				}
 				return executor.do(ctx, course, func(jobCtx context.Context, worker *workerSession) (any, error) {

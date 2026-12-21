@@ -194,9 +194,9 @@ func parseCourseCatalogItem(channel courseCatalogChannel, data courseCatalogData
 	if squareURL := strings.TrimSpace(data.CourseSquareURL); squareURL != "" {
 		if parsed, err := url.Parse(squareURL); err == nil {
 			query := parsed.Query()
-			classID = firstNonEmpty(query.Get("classId"), query.Get("clazzId"), classID)
-			courseID = firstNonEmpty(query.Get("courseId"), query.Get("courseid"), courseID)
-			userID = firstNonEmpty(query.Get("userId"), query.Get("userid"))
+			classID = aggregation.FirstNonEmpty(query.Get("classId"), query.Get("clazzId"), classID)
+			courseID = aggregation.FirstNonEmpty(query.Get("courseId"), query.Get("courseid"), courseID)
+			userID = aggregation.FirstNonEmpty(query.Get("userId"), query.Get("userid"))
 		}
 	}
 	if classID == "" || classID == "0" || courseID == "" || courseID == "0" {
@@ -214,8 +214,8 @@ func parseCourseCatalogItem(channel courseCatalogChannel, data courseCatalogData
 		ContentID:     numberValue(channel.Content.ID),
 		IsStart:       boolValue(channel.Content.IsStart),
 		State:         numberValue(channel.Content.State),
-		BeginDate:     firstNonEmpty(data.BeginDate, channel.Content.BeginDate),
-		EndDate:       firstNonEmpty(data.EndDate, channel.Content.EndDate),
+		BeginDate:     aggregation.FirstNonEmpty(data.BeginDate, channel.Content.BeginDate),
+		EndDate:       aggregation.FirstNonEmpty(data.EndDate, channel.Content.EndDate),
 	}, userID, true
 }
 

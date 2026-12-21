@@ -8,7 +8,6 @@ import (
 
 	"github.com/thedevsaddam/gojsonq"
 	"github.com/yatori-dev/yatori-xxt/internal/xxtcore/api"
-	"github.com/yatori-dev/yatori-xxt/internal/xxtcore/utils"
 )
 
 func ExecuteLiveContext(ctx context.Context, cache *api.Session, p *api.LivePoint) (string, error) {
@@ -29,10 +28,7 @@ func ExecuteLiveContext(ctx context.Context, cache *api.Session, p *api.LivePoin
 		return "", err1
 	}
 
-	if strings.Contains(report1, "@success") {
-		utils.Print(utils.DEBUG, "(", p.Title, ")提交成功")
-	} else {
-		utils.Print(utils.DEBUG, "(", p.Title, ")外链任务点无法正常学习：返回：(", gojsonq.New().JSONString(report1).Find("msg"), ")")
+	if !strings.Contains(report1, "@success") {
 		return "", fmt.Errorf("直播进度被学习通拒绝: %s", report1)
 	}
 	return report1, nil

@@ -3,6 +3,7 @@ package task
 import (
 	"errors"
 	"log"
+	"maps"
 	"time"
 
 	"github.com/yatori-dev/yatori-xxt/internal/model"
@@ -52,10 +53,7 @@ func (m *Manager) RecoverRunningTasks() {
 func (m *Manager) PrepareRestart(timeout time.Duration) {
 	m.mu.Lock()
 	m.preserveRunning = true
-	handles := make(map[string]*TaskHandle, len(m.handles))
-	for taskID, handle := range m.handles {
-		handles[taskID] = handle
-	}
+	handles := maps.Clone(m.handles)
 	m.mu.Unlock()
 
 	for taskID, handle := range handles {
@@ -77,13 +75,6 @@ func (m *Manager) PrepareRestart(timeout time.Duration) {
 	case <-done:
 	case <-time.After(timeout):
 	}
-}
-
-func (m *Manager) finishCanceledTask(taskID string) {
-	if m.shouldPreserveRunning() {
-		return
-	}
-	m.finish(taskID, model.TaskStatusStopped, "")
 }
 
 func (m *Manager) shouldPreserveRunning() bool {

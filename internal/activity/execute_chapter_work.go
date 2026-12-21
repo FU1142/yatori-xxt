@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	coursepkg "github.com/yatori-dev/yatori-xxt/internal/course"
 	"sort"
 	"strconv"
 	"strings"
@@ -30,7 +31,7 @@ func (activity *XXTActivity) runChapterWorkTask(ctx context.Context, session *wo
 	mobileCard := prefetch.Card
 	if mobileCard == nil {
 		var err error
-		mobileCard, _, err = pageMobileChapterCardAction(ctx, session.remoteSession, atoiOrZero(workPoint.ClassID), atoiOrZero(workPoint.CourseID), workPoint.KnowledgeID, workPoint.CardIndex, course.Cpi)
+		mobileCard, _, err = pageMobileChapterCardAction(ctx, session.remoteSession, coursepkg.AtoiOrZero(workPoint.ClassID), coursepkg.AtoiOrZero(workPoint.CourseID), workPoint.KnowledgeID, workPoint.CardIndex, course.Cpi)
 		if err != nil {
 			activity.log(activity.taskPrefix(meta) + " 章节测试任务点预检失败: " + err.Error())
 			return err

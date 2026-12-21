@@ -8,7 +8,6 @@ import (
 	"errors"
 	"fmt"
 	qcore "github.com/yatori-dev/yatori-xxt/internal/xxtcore/question"
-	"github.com/yatori-dev/yatori-xxt/internal/xxtcore/utils"
 	"io"
 	"math"
 	"math/rand"
@@ -55,7 +54,7 @@ func (cache *Session) examEntryRequest(ctx context.Context, target string) (Exam
 	if err != nil {
 		return ExamStartResponse{}, err
 	}
-	utils.CookiesAddNoRepetition(&cache.cookies, res.Cookies())
+	cookiesAddNoRepetition(&cache.cookies, res.Cookies())
 	result := ExamStartResponse{StatusCode: res.StatusCode, Location: res.Header.Get("Location"), Body: string(body)}
 	if res.StatusCode != http.StatusOK && res.StatusCode != http.StatusFound {
 		return result, fmt.Errorf("考试入口 HTTP %d: %s", res.StatusCode, body)
@@ -171,7 +170,7 @@ func (cache *Session) SaveExamAnswerDetailedContext(ctx context.Context, questio
 	if err != nil {
 		return "", fmt.Errorf("%w: 读取考试写响应失败: %v", ErrRemoteWriteOutcomeUnknown, err)
 	}
-	utils.CookiesAddNoRepetition(&cache.cookies, res.Cookies())
+	cookiesAddNoRepetition(&cache.cookies, res.Cookies())
 	if res.StatusCode < 200 || res.StatusCode >= 300 {
 		return string(body), fmt.Errorf("%w: 考试写响应 HTTP %d: %s", ErrRemoteWriteOutcomeUnknown, res.StatusCode, body)
 	}

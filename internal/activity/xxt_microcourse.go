@@ -122,7 +122,7 @@ func parseMicroCoursePoint(cardIndex int, card aggregation.Card, courseID int, c
 }
 
 func (activity *XXTActivity) runMicroCourseTask(ctx context.Context, session *workerSession, meta taskMeta, microCourse microCoursePoint) error {
-	card, _, err := pageMobileChapterCardAction(ctx, session.remoteSession, atoiOrZero(microCourse.ClassID), atoiOrZero(microCourse.CourseID), microCourse.KnowledgeID, microCourse.CardIndex, atoiOrZero(microCourse.Cpi))
+	card, _, err := pageMobileChapterCardAction(ctx, session.remoteSession, coursepkg.AtoiOrZero(microCourse.ClassID), coursepkg.AtoiOrZero(microCourse.CourseID), microCourse.KnowledgeID, microCourse.CardIndex, coursepkg.AtoiOrZero(microCourse.Cpi))
 	if err != nil {
 		activity.log(activity.taskPrefix(meta) + " 任务点预检失败: " + err.Error())
 		return err

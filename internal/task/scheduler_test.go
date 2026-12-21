@@ -57,21 +57,6 @@ func newDailyLimitTaskManager(t *testing.T, status string, autoResume bool) (*Ma
 	return manager, db, row.ID
 }
 
-func waitForTaskCompletion(t *testing.T, manager *Manager) {
-	t.Helper()
-	deadline := time.Now().Add(3 * time.Second)
-	for time.Now().Before(deadline) {
-		manager.mu.Lock()
-		remaining := len(manager.handles)
-		manager.mu.Unlock()
-		if remaining == 0 {
-			return
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
-	t.Fatal("task did not finish in time")
-}
-
 func waitForTaskStatus(t *testing.T, db *gorm.DB, taskID string, want string) model.TaskPO {
 	t.Helper()
 	deadline := time.Now().Add(3 * time.Second)

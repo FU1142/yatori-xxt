@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"github.com/yatori-dev/yatori-xxt/internal/activity"
 	"github.com/yatori-dev/yatori-xxt/internal/model"
-	"strings"
 
 	"gorm.io/gorm"
 )
@@ -12,30 +11,10 @@ import (
 func incompleteTaskSummary(result activity.RunSummary, progress ProgressView) string {
 	message := fmt.Sprintf("任务未全部完成: 已完成 %d 个，课程失败 %d 门，远端状态待确认 %d 门",
 		max(result.CompletedUnits, progress.CompletedUnits), result.FailedCourses, result.UnconfirmedCourses)
-	failed := max(result.FailedUnits, progress.FailedUnits)
-	failedTaskPoints := max(result.FailedTaskPoints, progress.FailedTaskPoints)
-	failedWorks := max(result.FailedWorks, progress.FailedWorks)
-	failedExams := max(result.FailedExams, progress.FailedExams)
-	message += formatProgressCounts("失败", map[string]int{
-		"章节任务点": failedTaskPoints,
-		"作业":    failedWorks,
-		"考试":    failedExams,
-	})
-	if unclassified := failed - failedTaskPoints - failedWorks - failedExams; unclassified > 0 {
-		message += fmt.Sprintf("，失败任务单元 %d 个", unclassified)
-	}
-	unresolved := max(result.UnresolvedUnits, progress.UnresolvedUnits)
-	unresolvedTaskPoints := max(result.UnresolvedTaskPoints, progress.UnresolvedTaskPoints)
-	unresolvedWorks := max(result.UnresolvedWorks, progress.UnresolvedWorks)
-	unresolvedExams := max(result.UnresolvedExams, progress.UnresolvedExams)
-	message += formatProgressCounts("待确认", map[string]int{
-		"章节任务点": unresolvedTaskPoints,
-		"作业":    unresolvedWorks,
-		"考试":    unresolvedExams,
-	})
-	if unclassified := unresolved - unresolvedTaskPoints - unresolvedWorks - unresolvedExams; unclassified > 0 {
-		message += fmt.Sprintf("，待确认任务单元 %d 个", unclassified)
-	}
+	message += formatProgressCounts("失败", max(result.FailedUnits, progress.FailedUnits),
+		max(result.FailedTaskPoints, progress.FailedTaskPoints), max(result.FailedWorks, progress.FailedWorks), max(result.FailedExams, progress.FailedExams))
+	message += formatProgressCounts("待确认", max(result.UnresolvedUnits, progress.UnresolvedUnits),
+		max(result.UnresolvedTaskPoints, progress.UnresolvedTaskPoints), max(result.UnresolvedWorks, progress.UnresolvedWorks), max(result.UnresolvedExams, progress.UnresolvedExams))
 	unfinished := max(result.UnfinishedUnits, progress.UnfinishedUnits)
 	if unfinished > 0 {
 		message += fmt.Sprintf("，学习通未完成章节任务点 %d 个", unfinished)
@@ -46,18 +25,15 @@ func incompleteTaskSummary(result activity.RunSummary, progress ProgressView) st
 	return message
 }
 
-func formatProgressCounts(prefix string, counts map[string]int) string {
-	labels := []string{"章节任务点", "作业", "考试"}
-	parts := make([]string, 0, len(labels))
-	for _, label := range labels {
-		if count := counts[label]; count > 0 {
-			parts = append(parts, fmt.Sprintf("%s%s %d 个", prefix, label, count))
+func formatProgressCounts(prefix string, total, points, works, exams int) string {
+	var message string
+	counts := [...]int{points, works, exams, total - points - works - exams}
+	for i, label := range [...]string{"章节任务点", "作业", "考试", "任务单元"} {
+		if counts[i] > 0 {
+			message += fmt.Sprintf("，%s%s %d 个", prefix, label, counts[i])
 		}
 	}
-	if len(parts) == 0 {
-		return ""
-	}
-	return "，" + strings.Join(parts, "，")
+	return message
 }
 
 func (m *Manager) finish(taskID, status, errMsg string) error {
@@ -75,11 +51,10 @@ func (m *Manager) finish(taskID, status, errMsg string) error {
 	errMsg = updates["error_message"].(string)
 	if errMsg != "" {
 		m.logs.Append(taskID, status+": "+errMsg)
-		m.progress.Finish(taskID, status, errMsg)
 	} else {
 		m.logs.Append(taskID, "任务状态: "+status)
-		m.progress.Finish(taskID, status, "")
 	}
+	m.progress.Finish(taskID, status, errMsg)
 	if status == model.TaskStatusStopped {
 		if err := m.deleteStoppedTask(taskID); err != nil {
 			m.logs.Append(taskID, "已停止任务记录删除失败: "+err.Error())

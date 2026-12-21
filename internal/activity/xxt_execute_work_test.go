@@ -18,9 +18,6 @@ import (
 
 func TestChapterWorkParsedPaperReachesQuestionBankAndWholePaperSubmission(t *testing.T) {
 	restoreChapterWorkActions(t)
-	oldSleep := sleepContextForChapterTest
-	t.Cleanup(func() { sleepContextForChapterTest = oldSleep })
-	sleepContextForChapterTest = func(context.Context, time.Duration) bool { return true }
 	fetchChapterWorkQuestionFn = func(context.Context, *xuexitongApi.Session, *xuexitongApi.WorkPoint) (xuexitongApi.Question, error) {
 		return aggregation.ParseChapterWorkQuestion(`<form id="chapter">
 <input id="totalQuestionNum" value="18d912d591ab3760c2aeef0b63a7f323">
@@ -60,8 +57,6 @@ func TestChapterWorkParsedPaperReachesQuestionBankAndWholePaperSubmission(t *tes
 
 func TestChapterTestRestsAfterSuccessfulTaskPoint(t *testing.T) {
 	restoreChapterWorkActions(t)
-	oldSleep := sleepContextForChapterTest
-	t.Cleanup(func() { sleepContextForChapterTest = oldSleep })
 	var delays []time.Duration
 	activity := &XXTActivity{}
 	sleepContextForChapterTest = func(_ context.Context, delay time.Duration) bool {
@@ -96,8 +91,6 @@ func TestChapterTestRestsAfterSuccessfulTaskPoint(t *testing.T) {
 
 func TestChapterTestFailureDoesNotRest(t *testing.T) {
 	restoreChapterWorkActions(t)
-	oldSleep := sleepContextForChapterTest
-	t.Cleanup(func() { sleepContextForChapterTest = oldSleep })
 	var delayCalls int
 	sleepContextForChapterTest = func(context.Context, time.Duration) bool {
 		delayCalls++
@@ -118,8 +111,6 @@ func TestChapterTestFailureDoesNotRest(t *testing.T) {
 
 func TestChapterTestCancellationDuringRestKeepsSuccessfulResult(t *testing.T) {
 	restoreChapterWorkActions(t)
-	oldSleep := sleepContextForChapterTest
-	t.Cleanup(func() { sleepContextForChapterTest = oldSleep })
 	ctx, cancel := context.WithCancel(context.Background())
 	sleepContextForChapterTest = func(context.Context, time.Duration) bool {
 		cancel()
@@ -375,11 +366,14 @@ func TestRunWorkTaskLogsFailedSubmissionResponseBody(t *testing.T) {
 
 func restoreChapterWorkActions(t *testing.T) {
 	t.Helper()
+	oldSleep := sleepContextForChapterTest
+	sleepContextForChapterTest = func(context.Context, time.Duration) bool { return true }
 	oldPage := pageMobileChapterCardAction
 	oldParse := fetchChapterWorkQuestionFn
 	oldAnswer := answerChapterWorkFn
 	oldSubmit := saveChapterWorkAnswerFn
 	t.Cleanup(func() {
+		sleepContextForChapterTest = oldSleep
 		pageMobileChapterCardAction = oldPage
 		fetchChapterWorkQuestionFn = oldParse
 		answerChapterWorkFn = oldAnswer

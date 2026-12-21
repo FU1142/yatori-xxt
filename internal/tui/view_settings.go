@@ -6,7 +6,6 @@ import (
 
 	"github.com/charmbracelet/bubbles/textinput"
 	tea "github.com/charmbracelet/bubbletea"
-	"github.com/charmbracelet/lipgloss"
 	"github.com/yatori-dev/yatori-xxt/internal/config"
 )
 
@@ -31,49 +30,32 @@ func (m *appModel) updateSettings(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	}
 
 	switch msg.String() {
-	case "up", "k":
-		if m.settingCursor > 0 {
-			m.settingCursor--
-		}
-		return m, nil
-	case "down", "j":
-		if m.settingCursor < total-1 {
-			m.settingCursor++
-		}
-		return m, nil
 	case "left", "h":
 		return m.adjustSettingDelta(-1)
 	case "right", "l":
 		return m.adjustSettingDelta(1)
-	case " ":
-		if m.settingCursor >= settingFixedRows {
-			idx := m.settingCursor - settingFixedRows
-			cfg := m.client.configStore.Current()
-			if idx >= 0 && idx < len(cfg.AI.Providers) {
-				cfg.AI.Providers[idx].Enabled = !cfg.AI.Providers[idx].Enabled
-				if err := m.client.saveSQLiteSettings(cfg); err != nil {
-					return m, m.setToast(toastError, "保存设置失败 "+err.Error())
-				}
-				return m, m.setToast(toastSuccess, "已更新 AI 状态")
-			}
+	case " ", "d", "delete":
+		idx := m.settingCursor - settingFixedRows
+		if idx < 0 {
+			return m, nil
 		}
-		return m, nil
-	case "d", "delete":
-		if m.settingCursor >= settingFixedRows {
-			idx := m.settingCursor - settingFixedRows
-			cfg := m.client.configStore.Current()
-			if idx >= 0 && idx < len(cfg.AI.Providers) {
-				cfg.AI.Providers = append(cfg.AI.Providers[:idx], cfg.AI.Providers[idx+1:]...)
-				if err := m.client.saveSQLiteSettings(cfg); err != nil {
-					return m, m.setToast(toastError, "删除 AI 失败 "+err.Error())
-				}
-				if m.settingCursor >= m.settingRowCount() {
-					m.settingCursor = max(0, m.settingRowCount()-1)
-				}
-				return m, m.setToast(toastSuccess, "已删除 AI 提供方")
-			}
+		cfg := m.client.configStore.Current()
+		if idx >= len(cfg.AI.Providers) {
+			return m, nil
 		}
-		return m, nil
+		if msg.String() == " " {
+			cfg.AI.Providers[idx].Enabled = !cfg.AI.Providers[idx].Enabled
+			if err := m.client.saveSQLiteSettings(cfg); err != nil {
+				return m, m.setToast(toastError, "保存设置失败 "+err.Error())
+			}
+			return m, m.setToast(toastSuccess, "已更新 AI 状态")
+		}
+		cfg.AI.Providers = append(cfg.AI.Providers[:idx], cfg.AI.Providers[idx+1:]...)
+		if err := m.client.saveSQLiteSettings(cfg); err != nil {
+			return m, m.setToast(toastError, "删除 AI 失败 "+err.Error())
+		}
+		m.settingCursor = min(m.settingCursor, m.settingRowCount()-1)
+		return m, m.setToast(toastSuccess, "已删除 AI 提供方")
 	case "enter":
 		return m.openSettingEditor()
 	}
@@ -82,52 +64,28 @@ func (m *appModel) updateSettings(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 
 func (m *appModel) adjustSettingDelta(delta int) (tea.Model, tea.Cmd) {
 	cfg := m.client.configStore.Current()
+	var saved string
 	switch m.settingCursor {
 	case settingRowWorkerCount:
-		next := cfg.Task.EffectiveWorkerCount() + delta
-		if next < 1 {
-			next = 1
-		}
-		if next > 32 {
-			next = 32
-		}
-		cfg.Task.WorkerCount = next
-		if err := m.client.saveSQLiteSettings(cfg); err != nil {
-			return m, m.setToast(toastError, "保存失败 "+err.Error())
-		}
-		return m, m.setToast(toastSuccess, fmt.Sprintf("并发数已保存为 %d", next))
+		cfg.Task.WorkerCount = min(32, max(1, cfg.Task.EffectiveWorkerCount()+delta))
+		saved = fmt.Sprintf("并发数已保存为 %d", cfg.Task.WorkerCount)
 	case settingRowQBTimeout:
-		next := cfg.QuestionBank.TimeoutSeconds + delta*5
-		if next < 5 {
-			next = 5
-		}
-		if next > 120 {
-			next = 120
-		}
-		cfg.QuestionBank.TimeoutSeconds = next
-		if err := m.client.saveSQLiteSettings(cfg); err != nil {
-			return m, m.setToast(toastError, "保存失败 "+err.Error())
-		}
-		return m, m.setToast(toastSuccess, fmt.Sprintf("题库超时已保存为 %d 秒", next))
+		cfg.QuestionBank.TimeoutSeconds = min(120, max(5, cfg.QuestionBank.TimeoutSeconds+delta*5))
+		saved = fmt.Sprintf("题库超时已保存为 %d 秒", cfg.QuestionBank.TimeoutSeconds)
 	case settingRowQBRetry:
-		next := cfg.QuestionBank.EffectiveRetryCount() + delta
-		if next < 0 {
-			next = 0
-		}
-		if next > 5 {
-			next = 5
-		}
+		next := min(5, max(0, cfg.QuestionBank.EffectiveRetryCount()+delta))
 		cfg.QuestionBank.RetryCount = &next
-		if err := m.client.saveSQLiteSettings(cfg); err != nil {
-			return m, m.setToast(toastError, "保存失败 "+err.Error())
-		}
-		return m, m.setToast(toastSuccess, fmt.Sprintf("题库重试已保存为 %d 次", next))
+		saved = fmt.Sprintf("题库重试已保存为 %d 次", next)
 	default:
 		if delta < 0 {
 			return m, m.switchTab(tabTasks)
 		}
 		return m, m.switchTab(tabAccounts)
 	}
+	if err := m.client.saveSQLiteSettings(cfg); err != nil {
+		return m, m.setToast(toastError, "保存失败 "+err.Error())
+	}
+	return m, m.setToast(toastSuccess, saved)
 }
 
 func (m *appModel) openSettingEditor() (tea.Model, tea.Cmd) {
@@ -204,11 +162,11 @@ func (m *appModel) renderEditSettingModal() string {
 	innerW := boxW - 6
 	var lines []string
 	lines = append(lines,
-		stylePanelTitle.Render(m.settingEditTitle),
+		styleAccent.Render(m.settingEditTitle),
 		styleHeaderRule.Render(strings.Repeat("─", innerW)),
 		"",
 		styleMuted.Render(m.settingEditHint),
-		styleInputFocused.Width(innerW-2).Render(m.settingEditIn.View()),
+		stylePanelFocused.Width(innerW-2).Render(m.settingEditIn.View()),
 	)
 	if m.settingEditErr != "" {
 		lines = append(lines, "", styleDanger.Render(truncateDisplay(m.settingEditErr, innerW-2)))
@@ -219,41 +177,34 @@ func (m *appModel) renderEditSettingModal() string {
 func (m *appModel) openAIModal(idx int) (tea.Model, tea.Cmd) {
 	m.modal = modalEditAI
 	m.aiEditIndex = idx
-	m.aiFocus = 0
 	m.aiEditErr = ""
-	m.aiNameIn.SetValue("")
-	m.aiBaseURLIn.SetValue("")
-	m.aiAPIKeyIn.SetValue("")
-	m.aiModelIn.SetValue("")
+	var provider config.AIProviderConfig
 	if idx >= 0 {
 		cfg := m.client.configStore.Current()
 		if idx < len(cfg.AI.Providers) {
-			p := cfg.AI.Providers[idx]
-			m.aiNameIn.SetValue(p.Name)
-			m.aiBaseURLIn.SetValue(p.BaseURL)
-			m.aiAPIKeyIn.SetValue(p.APIKey)
-			m.aiModelIn.SetValue(p.Model)
+			provider = cfg.AI.Providers[idx]
 		}
 	}
+	m.aiNameIn.SetValue(provider.Name)
+	m.aiBaseURLIn.SetValue(provider.BaseURL)
+	m.aiAPIKeyIn.SetValue(provider.APIKey)
+	m.aiModelIn.SetValue(provider.Model)
 	m.focusAIInput(0)
 	return m, textinput.Blink
 }
 
+func (m *appModel) aiInputs() [4]*textinput.Model {
+	return [4]*textinput.Model{&m.aiNameIn, &m.aiBaseURLIn, &m.aiAPIKeyIn, &m.aiModelIn}
+}
+
 func (m *appModel) focusAIInput(idx int) {
 	m.aiFocus = idx
-	m.aiNameIn.Blur()
-	m.aiBaseURLIn.Blur()
-	m.aiAPIKeyIn.Blur()
-	m.aiModelIn.Blur()
-	switch idx {
-	case 0:
-		m.aiNameIn.Focus()
-	case 1:
-		m.aiBaseURLIn.Focus()
-	case 2:
-		m.aiAPIKeyIn.Focus()
-	case 3:
-		m.aiModelIn.Focus()
+	for i, input := range m.aiInputs() {
+		if i == idx {
+			input.Focus()
+		} else {
+			input.Blur()
+		}
 	}
 }
 
@@ -309,16 +260,8 @@ func (m *appModel) updateEditAIModal(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	}
 
 	var cmd tea.Cmd
-	switch m.aiFocus {
-	case 0:
-		m.aiNameIn, cmd = m.aiNameIn.Update(msg)
-	case 1:
-		m.aiBaseURLIn, cmd = m.aiBaseURLIn.Update(msg)
-	case 2:
-		m.aiAPIKeyIn, cmd = m.aiAPIKeyIn.Update(msg)
-	case 3:
-		m.aiModelIn, cmd = m.aiModelIn.Update(msg)
-	}
+	field := m.aiInputs()[m.aiFocus]
+	*field, cmd = field.Update(msg)
 	return m, cmd
 }
 
@@ -329,30 +272,15 @@ func (m *appModel) renderEditAIModal() string {
 	if m.aiEditIndex >= 0 {
 		title = "编辑 AI 提供方"
 	}
-	fields := []struct {
-		label string
-		view  string
-	}{
-		{"名称", m.aiNameIn.View()},
-		{"接口地址", m.aiBaseURLIn.View()},
-		{"API Key", m.aiAPIKeyIn.View()},
-		{"模型名称", m.aiModelIn.View()},
-	}
+	labels := [4]string{"名称", "接口地址", "API Key", "模型名称"}
 	var lines []string
 	lines = append(lines,
-		stylePanelTitle.Render(title),
+		styleAccent.Render(title),
 		styleHeaderRule.Render(strings.Repeat("─", innerW)),
 		"",
 	)
-	for i, f := range fields {
-		box := styleInputBlurred
-		if i == m.aiFocus {
-			box = styleInputFocused
-		}
-		lines = append(lines,
-			styleMuted.Render(f.label),
-			box.Width(innerW-2).Render(f.view),
-		)
+	for i, field := range m.aiInputs() {
+		lines = append(lines, styleMuted.Render(labels[i]), renderInput(field.View(), innerW-2, i == m.aiFocus))
 	}
 	if m.aiEditErr != "" {
 		lines = append(lines, "", styleDanger.Render(truncateDisplay(m.aiEditErr, innerW-2)))
@@ -371,9 +299,8 @@ func (m *appModel) renderSettingsView() string {
 		qbBadge = styleBadgeSuccess.Render("题库已配置")
 	}
 
-	title := stylePanelTitle.Render("本地设置 (SQLite)")
-	gap := max(1, innerW-lipgloss.Width(title)-lipgloss.Width(qbBadge))
-	header := title + strings.Repeat(" ", gap) + qbBadge
+	title := styleAccent.Render("本地设置 (SQLite)")
+	header := spread(title, qbBadge, innerW)
 
 	epVal := "未设置"
 	if len(cfg.QuestionBank.Endpoints) > 0 {
@@ -402,10 +329,7 @@ func (m *appModel) renderSettingsView() string {
 
 	for i, it := range items {
 		selected := i == m.settingCursor
-		labelStyled := styleTextStrong.Render(padRight(it.label, 18))
-		if selected {
-			labelStyled = styleAccent.Render(padRight(it.label, 18))
-		}
+		labelStyled := rowTitle(padRight(it.label, 18), selected)
 		row := labelStyled + "  " + styleText.Render(truncateDisplay(it.value, max(10, innerW-24)))
 		lines = append(lines, renderRow(selected, true, innerW, row))
 	}
@@ -427,10 +351,7 @@ func (m *appModel) renderSettingsView() string {
 			if modelName == "" {
 				modelName = "-"
 			}
-			nameStyled := styleTextStrong.Render(truncateDisplay(name, 16))
-			if selected {
-				nameStyled = styleAccent.Render(truncateDisplay(name, 16))
-			}
+			nameStyled := rowTitle(truncateDisplay(name, 16), selected)
 			row := badge + "  " + nameStyled + "  " + styleMuted.Render(truncateDisplay(modelName, max(10, innerW-32)))
 			lines = append(lines, renderRow(selected, true, innerW, row))
 		}

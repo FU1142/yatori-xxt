@@ -71,9 +71,9 @@ func ListExamsContext(ctx context.Context, cache *api.Session, course Course) ([
 		return nil, err
 	}
 	for i := range exams {
-		exams[i].CourseId = firstNonEmpty(exams[i].CourseId, course.CourseID)
-		exams[i].ClazzId = firstNonEmpty(exams[i].ClazzId, course.Key)
-		exams[i].Cpi = firstNonEmpty(exams[i].Cpi, strconv.Itoa(course.Cpi))
+		exams[i].CourseId = FirstNonEmpty(exams[i].CourseId, course.CourseID)
+		exams[i].ClazzId = FirstNonEmpty(exams[i].ClazzId, course.Key)
+		exams[i].Cpi = FirstNonEmpty(exams[i].Cpi, strconv.Itoa(course.Cpi))
 	}
 	return exams, nil
 }
@@ -88,7 +88,7 @@ func parseExamListHTML(html string) ([]Exam, error) {
 		exams = append(exams, Exam{
 			Name: it.Name, Status: it.Status, RemainTime: it.RemainTime, RawURL: it.RawURL, Params: it.Params,
 			TaskRefId: it.Params["taskrefId"], CourseId: it.Params["courseId"], UserId: it.Params["userId"],
-			ClazzId: firstNonEmpty(it.Params["clazzId"], it.Params["classId"]), Type: it.Params["type"],
+			ClazzId: FirstNonEmpty(it.Params["clazzId"], it.Params["classId"]), Type: it.Params["type"],
 			EncTask: it.Params["enc_task"], MsgId: it.Params["msgId"],
 		})
 	}
@@ -116,7 +116,7 @@ func OpenExamContext(ctx context.Context, cache *api.Session, exam *Exam) error 
 	}
 	hv := func(name string) string { return strings.TrimSpace(examPageValue(doc.Selection, name)) }
 	exam.AnswerId = hv("testUserRelationId")
-	exam.Cpi = firstNonEmpty(hv("cpi"), exam.Cpi)
+	exam.Cpi = FirstNonEmpty(hv("cpi"), exam.Cpi)
 	exam.MonitorEnc = hv("monitorEnc")
 	exam.CaptchaCaptchaId = hv("captchaCaptchaId")
 	exam.NeedFace = hv("faceRecognitionCompare") != ""
@@ -148,7 +148,7 @@ func OpenExamContext(ctx context.Context, cache *api.Session, exam *Exam) error 
 	}
 	code := ""
 	if exam.Params != nil {
-		code = firstNonEmpty(exam.Params["code"], exam.Params["examCode"])
+		code = FirstNonEmpty(exam.Params["code"], exam.Params["examCode"])
 	}
 	faceFlag := "0"
 	if exam.NeedFace {
@@ -200,9 +200,9 @@ func examStartError(body string) error {
 }
 
 func (exam *Exam) updateDynamicState(enc, remainTime, lastUpdate string) {
-	exam.Enc = firstNonEmpty(strings.TrimSpace(enc), exam.Enc)
-	exam.EncRemainTime = firstNonEmpty(strings.TrimSpace(remainTime), exam.EncRemainTime)
-	exam.EncLastUpdateTime = firstNonEmpty(strings.TrimSpace(lastUpdate), exam.EncLastUpdateTime)
+	exam.Enc = FirstNonEmpty(strings.TrimSpace(enc), exam.Enc)
+	exam.EncRemainTime = FirstNonEmpty(strings.TrimSpace(remainTime), exam.EncRemainTime)
+	exam.EncLastUpdateTime = FirstNonEmpty(strings.TrimSpace(lastUpdate), exam.EncLastUpdateTime)
 }
 
 func (exam *Exam) FetchExamQuestionContext(ctx context.Context, cache *api.Session, index int) (ExamQuestion, error) {
@@ -318,12 +318,12 @@ func (exam *Exam) applyQuestionContext(q *ExamQuestion) error {
 			return fmt.Errorf("考试页面 %s=%s 与当前任务 %s 不一致", f.name, f.page, f.expected)
 		}
 	}
-	q.CourseId, q.ClassId = firstNonEmpty(q.CourseId, exam.CourseId), firstNonEmpty(q.ClassId, exam.ClazzId)
-	q.Cpi, q.UserId, q.Type = firstNonEmpty(q.Cpi, exam.Cpi), exam.UserId, firstNonEmpty(q.Type, exam.Type)
-	q.TestPaperId = firstNonEmpty(q.TestPaperId, exam.ExamRelationId)
-	q.TestUserRelationId = firstNonEmpty(q.TestUserRelationId, exam.AnswerId)
+	q.CourseId, q.ClassId = FirstNonEmpty(q.CourseId, exam.CourseId), FirstNonEmpty(q.ClassId, exam.ClazzId)
+	q.Cpi, q.UserId, q.Type = FirstNonEmpty(q.Cpi, exam.Cpi), exam.UserId, FirstNonEmpty(q.Type, exam.Type)
+	q.TestPaperId = FirstNonEmpty(q.TestPaperId, exam.ExamRelationId)
+	q.TestUserRelationId = FirstNonEmpty(q.TestUserRelationId, exam.AnswerId)
 	q.ExamRelationId, q.AnswerId, q.Tid = q.TestPaperId, q.TestUserRelationId, q.TestPaperId
-	q.RemainTimeParam, q.SaveURL, q.Referer = q.EncRemainTime, firstNonEmpty(q.SaveURL, exam.SaveURL), exam.Referer
+	q.RemainTimeParam, q.SaveURL, q.Referer = q.EncRemainTime, FirstNonEmpty(q.SaveURL, exam.SaveURL), exam.Referer
 	return nil
 }
 
@@ -367,8 +367,8 @@ func HtmlQuestionTurnEntity(paperHtml string) (ExamQuestion, error) {
 	}
 	q := ExamQuestion{}
 	q.QuestionId = questionId
-	q.QuestionTypeCode = firstNonEmpty(examPageValue(block, "type"+questionId), get("type"+questionId))
-	q.QuestionTypeStr = firstNonEmpty(examPageValue(block, "typeName"+questionId), get("typeName"+questionId))
+	q.QuestionTypeCode = FirstNonEmpty(examPageValue(block, "type"+questionId), get("type"+questionId))
+	q.QuestionTypeStr = FirstNonEmpty(examPageValue(block, "typeName"+questionId), get("typeName"+questionId))
 	q.TypeName = q.QuestionTypeStr
 	qt, ok := map[string]qcore.QType{"0": qcore.SingleChoice, "1": qcore.MultipleChoice, "2": qcore.FillInTheBlank, "3": qcore.TrueOrFalse}[q.QuestionTypeCode]
 	if !ok {

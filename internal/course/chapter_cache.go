@@ -3,7 +3,6 @@ package course
 import (
 	"context"
 	"strconv"
-	"strings"
 	"time"
 
 	"github.com/yatori-dev/yatori-xxt/internal/xxtcore/aggregation"
@@ -36,17 +35,7 @@ type chapterCardsContext struct {
 	generation uint64
 }
 
-func (s *Service) withChapterCardsCache(ctx context.Context, accountID, classID string) context.Context {
-	if _, ok := ctx.Value(chapterCardsContextKey{}).(chapterCardsContext); ok {
-		return ctx
-	}
-	return s.withChapterCardsCacheGeneration(ctx, accountID, classID, s.cacheGeneration(accountID))
-}
-
 func (s *Service) withChapterCardsCacheGeneration(ctx context.Context, accountID, classID string, generation uint64) context.Context {
-	if accountID == "" || classID == "" || s.detailTTL <= 0 {
-		return ctx
-	}
 	return context.WithValue(ctx, chapterCardsContextKey{}, chapterCardsContext{
 		service: s, accountID: accountID, classID: classID, generation: generation,
 	})
@@ -77,13 +66,13 @@ func cachedChapterCards(ctx context.Context, chapterID int, fetch func(context.C
 	if err != nil {
 		return nil, err
 	}
-	cards, _ := value.([]aggregation.Card)
+	cards := value.([]aggregation.Card)
 	return append([]aggregation.Card(nil), cards...), nil
 }
 
 func (s *Service) cachedChapterCards(key string) ([]aggregation.Card, bool) {
-	s.chapterCardsMu.Lock()
-	defer s.chapterCardsMu.Unlock()
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	entry, ok := s.chapterCardsCache.entries[key]
 	if !ok || !s.now().Before(entry.expiresAt) {
 		s.removeChapterCardsCacheEntry(key)
@@ -100,13 +89,11 @@ func (s *Service) storeChapterCards(accountID, key string, cards []aggregation.C
 	if size > maxChapterCardsCacheBytes {
 		return
 	}
-	s.generationMu.Lock()
-	defer s.generationMu.Unlock()
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	if s.generations[accountID] != generation {
 		return
 	}
-	s.chapterCardsMu.Lock()
-	defer s.chapterCardsMu.Unlock()
 	for cachedKey, entry := range s.chapterCardsCache.entries {
 		if !s.now().Before(entry.expiresAt) {
 			s.removeChapterCardsCacheEntry(cachedKey)
@@ -130,16 +117,6 @@ func (s *Service) storeChapterCards(accountID, key string, cards []aggregation.C
 		cards: append([]aggregation.Card(nil), cards...), expiresAt: s.now().Add(s.detailTTL), bytes: size,
 	}
 	s.chapterCardsCache.bytes += size
-}
-
-func (s *Service) invalidateChapterCardsCache(prefix string) {
-	s.chapterCardsMu.Lock()
-	defer s.chapterCardsMu.Unlock()
-	for key := range s.chapterCardsCache.entries {
-		if strings.HasPrefix(key, prefix) {
-			s.removeChapterCardsCacheEntry(key)
-		}
-	}
 }
 
 func (s *Service) removeChapterCardsCacheEntry(key string) {

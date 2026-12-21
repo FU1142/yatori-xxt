@@ -4,15 +4,16 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"github.com/yatori-dev/yatori-xxt/internal/config"
-	"github.com/yatori-dev/yatori-xxt/internal/course"
-	"github.com/yatori-dev/yatori-xxt/internal/xxt"
 	"math/rand"
 	"runtime/debug"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"github.com/yatori-dev/yatori-xxt/internal/config"
+	"github.com/yatori-dev/yatori-xxt/internal/course"
+	"github.com/yatori-dev/yatori-xxt/internal/xxt"
 
 	"github.com/yatori-dev/yatori-xxt/internal/xxtcore/aggregation"
 	xuexitongApi "github.com/yatori-dev/yatori-xxt/internal/xxtcore/api"
@@ -46,18 +47,17 @@ type XXTActivity struct {
 	runCourseExams      func(context.Context, *workerSession, *aggregation.Course) error
 	runCourseWork       func(context.Context, *workerSession, *aggregation.Course, runProgressState) runProgressState
 	runCourseExamUnits  func(context.Context, *workerSession, *aggregation.Course, runProgressState) runProgressState
-	defaultCourseWork   bool
-	defaultCourseExams  bool
-	courseUserMu        sync.RWMutex
-	courseUserID        string
-	workExamSlotOnce    sync.Once
-	workExamSlot        chan struct{}
-	checkpointMu        sync.RWMutex
-	unitCheckpoints     map[string]UnitExecutionCheckpoint
-	recordCheckpoint    func(UnitExecutionCheckpoint) error
-	clearCheckpoint     func(string) error
-	ResumeUnits         map[string]map[string]UnitResult
-	RequiredCourses     []string
+
+	courseUserMu     sync.RWMutex
+	courseUserID     string
+	workExamSlotOnce sync.Once
+	workExamSlot     chan struct{}
+	checkpointMu     sync.RWMutex
+	unitCheckpoints  map[string]UnitExecutionCheckpoint
+	recordCheckpoint func(UnitExecutionCheckpoint) error
+	clearCheckpoint  func(string) error
+	ResumeUnits      map[string]map[string]UnitResult
+	RequiredCourses  []string
 
 	unconfirmedTaskPointWrite atomic.Bool
 }
@@ -344,18 +344,6 @@ func (activity *XXTActivity) ensureDefaults() {
 	}
 	if activity.scanNode == nil {
 		activity.scanNode = activity.defaultScanNode
-	}
-	examsDefaulted := activity.runCourseExams == nil
-	if activity.runCourseExams == nil {
-		activity.runCourseExams = activity.defaultRunCourseExams
-	}
-	if activity.runCourseWork == nil {
-		activity.runCourseWork = activity.defaultRunCourseWork
-		activity.defaultCourseWork = true
-	}
-	if examsDefaulted && activity.runCourseExamUnits == nil {
-		activity.runCourseExamUnits = activity.defaultRunCourseExamUnits
-		activity.defaultCourseExams = true
 	}
 }
 
@@ -696,7 +684,7 @@ func (activity *XXTActivity) safeRunCourseWithExecutor(ctx context.Context, exec
 			result = courseRunResult{err: err}
 		}
 	}()
-	result = activity.runCourseWithExecutor(ctx, executor, course)
+	result = activity.runCourseWithInitialScan(ctx, executor, course, nil)
 	if result.err != nil || ctx.Err() != nil {
 		result.ok = false
 	}

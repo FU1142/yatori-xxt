@@ -59,8 +59,8 @@ jobs:
       - uses: actions/setup-go@v7.1.0
         with:
           go-version-file: go.mod
-          check-latest: true
-      - run: go mod verify
+      - if: matrix.target == 'linux-amd64'
+        run: go mod verify
       - name: Build client and package licenses
         shell: bash
         run: |
@@ -69,7 +69,6 @@ jobs:
           if [[ "$GOOS" == windows ]]; then binary+=.exe; fi
           go build -trimpath -o "package/$binary" .
           cp LICENSE package/
-          cp internal/xxtcore/LICENSE package/LICENSE-xxtcore
           cp -r internal/xxtcore/ocr/licenses package/
           if [[ "$GOOS" != windows ]]; then
             tar -czf "release/yatori-xxt-${{ matrix.target }}.tar.gz" -C package .

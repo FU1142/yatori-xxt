@@ -147,17 +147,30 @@ func (m *Manager) StartTask(taskID string, recovering bool) error {
 		cancel()
 		return err
 	}
-	handle := &TaskHandle{cancel: cancel, ctx: runCtx, accountID: task.AccountID, courses: courses, user: userConfig}
-	m.handles[taskID] = handle
+	m.handles[taskID] = &TaskHandle{cancel: cancel, accountID: task.AccountID, courses: courses}
 	if recovering {
-		m.progress.Restore(taskID, task.Status)
+		m.progress.Restore(taskID)
 	} else {
 		m.progress.Start(taskID)
 	}
 	m.progress.ExpectCourses(taskID, courses.keys, courses.names)
 	m.progress.Update(taskID, activity.ProgressUpdate{Message: fmt.Sprintf("开始执行（%d workers 并发）", userConfig.EffectiveWorkerCount())})
 	m.wg.Add(1)
-	go m.runScheduledTask(taskID, handle)
+	go func() {
+		defer m.wg.Done()
+		defer cancel()
+		defer func() {
+			m.mu.Lock()
+			delete(m.handles, taskID)
+			m.mu.Unlock()
+		}()
+		if runCtx.Err() == nil {
+			m.runTask(runCtx, task, userConfig, unitCheckpoints)
+		}
+		if runCtx.Err() != nil && !m.shouldPreserveRunning() {
+			m.finish(taskID, model.TaskStatusStopped, "")
+		}
+	}()
 	m.mu.Unlock()
 	return nil
 }
@@ -184,10 +197,7 @@ func (m *Manager) updateTask(taskID string, updates map[string]any) error {
 				updates[key] = value
 			}
 		}
-		if err := tx.Model(&model.TaskPO{}).Where("id = ?", taskID).Updates(updates).Error; err != nil {
-			return err
-		}
-		return nil
+		return tx.Model(&model.TaskPO{}).Where("id = ?", taskID).Updates(updates).Error
 	})
 	if err != nil {
 		return fmt.Errorf("保存任务状态失败: %w", err)
@@ -235,81 +245,76 @@ func (m *Manager) runTask(ctx context.Context, row model.TaskPO, userConfig conf
 	}()
 
 	sessions := m.Sessions
-	for {
+	if ctx.Err() != nil {
+		return
+	}
+	act := m.ActivityFactory(taskID, userConfig)
+	if closer, ok := act.(interface{ Close() }); ok {
+		defer closer.Close()
+	}
+	if checkpointed, ok := act.(*activity.XXTActivity); ok {
+		checkpointed.ResumeUnits = m.progress.resumeUnits(taskID)
+		for courseKey := range checkpointed.ResumeUnits {
+			checkpointed.RequiredCourses = append(checkpointed.RequiredCourses, courseKey)
+		}
+		checkpointed.SetUnitCheckpointStore(unitCheckpoints,
+			func(checkpoint activity.UnitExecutionCheckpoint) error {
+				return m.saveUnitExecutionCheckpoint(taskID, checkpoint)
+			},
+			func(unitID string) error {
+				return m.clearUnitExecutionCheckpoint(taskID, unitID)
+			},
+		)
+	}
+	m.reportActivityProgress(act, taskID)
+	var loginErr error
+	if contextual, ok := act.(interface{ LoginContext(context.Context) error }); ok {
+		loginErr = contextual.LoginContext(ctx)
+	} else {
+		loginErr = act.Login()
+	}
+	if err := loginErr; err != nil {
 		if ctx.Err() != nil {
 			return
 		}
-		act := m.ActivityFactory(taskID, userConfig)
-		if closer, ok := act.(interface{ Close() }); ok {
-			defer closer.Close()
-		}
-		if checkpointed, ok := act.(*activity.XXTActivity); ok {
-			checkpointed.ResumeUnits = map[string]map[string]activity.UnitResult{}
-			for courseKey, progress := range m.progress.GetCourseUnitsMap(taskID) {
-				checkpointed.RequiredCourses = append(checkpointed.RequiredCourses, courseKey)
-				checkpointed.ResumeUnits[courseKey] = progress.UnitResults
-			}
-			checkpointed.SetUnitCheckpointStore(unitCheckpoints,
-				func(checkpoint activity.UnitExecutionCheckpoint) error {
-					return m.saveUnitExecutionCheckpoint(taskID, checkpoint)
-				},
-				func(unitID string) error {
-					return m.clearUnitExecutionCheckpoint(taskID, unitID)
-				},
-			)
-		}
-		m.reportActivityProgress(act, taskID)
-		var loginErr error
-		if contextual, ok := act.(interface{ LoginContext(context.Context) error }); ok {
-			loginErr = contextual.LoginContext(ctx)
-		} else {
-			loginErr = act.Login()
-		}
-		if err := loginErr; err != nil {
+		m.finish(taskID, model.TaskStatusFailed, err.Error())
+		return
+	}
+	m.logs.Append(taskID, "账号登录成功")
+	if ctx.Err() != nil {
+		return
+	}
+	if row.TargetsPendingValidation {
+		if err := course.ValidateTaskTargetsWithSession(ctx, sessions, userConfig); err != nil {
 			if ctx.Err() != nil {
 				return
 			}
 			m.finish(taskID, model.TaskStatusFailed, err.Error())
 			return
 		}
-		m.logs.Append(taskID, "账号登录成功")
+		if err := m.updateTask(taskID, map[string]any{"targets_pending_validation": false}); err != nil {
+			m.finish(taskID, model.TaskStatusFailed, "保存任务目标校验状态失败: "+err.Error())
+			return
+		}
+	}
+	result := act.Run(ctx)
+	if result.Err != nil {
 		if ctx.Err() != nil {
 			return
 		}
-		if row.TargetsPendingValidation {
-			if err := course.ValidateTaskTargetsWithSession(ctx, sessions, userConfig); err != nil {
-				if ctx.Err() != nil {
-					return
-				}
-				m.finish(taskID, model.TaskStatusFailed, err.Error())
-				return
-			}
-			if err := m.updateTask(taskID, map[string]any{"targets_pending_validation": false}); err != nil {
-				m.finish(taskID, model.TaskStatusFailed, "保存任务目标校验状态失败: "+err.Error())
-				return
-			}
-			row.TargetsPendingValidation = false
-		}
-		result := act.Run(ctx)
-		if result.Err != nil {
-			if ctx.Err() != nil {
-				return
-			}
-			m.finish(taskID, model.TaskStatusFailed, result.Err.Error())
-			return
-		}
-		if ctx.Err() != nil {
-			return
-		}
-		progress := m.progress.Get(taskID, model.TaskStatusRunning)
-		result.FailedUnits = max(result.FailedUnits, progress.FailedUnits)
-		result.UnresolvedUnits = max(result.UnresolvedUnits, progress.UnresolvedUnits)
-		result.UnfinishedUnits = max(result.UnfinishedUnits, progress.UnfinishedUnits)
-		if result.FailedUnits > 0 || result.UnresolvedUnits > 0 || result.UnfinishedUnits > 0 || result.FailedCourses > 0 || result.UnconfirmedCourses > 0 {
-			m.finish(taskID, model.TaskStatusFailed, incompleteTaskSummary(result, progress))
-			return
-		}
-		m.finish(taskID, model.TaskStatusSuccess, "")
+		m.finish(taskID, model.TaskStatusFailed, result.Err.Error())
 		return
 	}
+	if ctx.Err() != nil {
+		return
+	}
+	progress := m.progress.Get(taskID, model.TaskStatusRunning)
+	result.FailedUnits = max(result.FailedUnits, progress.FailedUnits)
+	result.UnresolvedUnits = max(result.UnresolvedUnits, progress.UnresolvedUnits)
+	result.UnfinishedUnits = max(result.UnfinishedUnits, progress.UnfinishedUnits)
+	if result.FailedUnits > 0 || result.UnresolvedUnits > 0 || result.UnfinishedUnits > 0 || result.FailedCourses > 0 || result.UnconfirmedCourses > 0 {
+		m.finish(taskID, model.TaskStatusFailed, incompleteTaskSummary(result, progress))
+		return
+	}
+	m.finish(taskID, model.TaskStatusSuccess, "")
 }

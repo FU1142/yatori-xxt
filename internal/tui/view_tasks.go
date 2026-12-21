@@ -10,7 +10,7 @@ import (
 )
 
 func (m *appModel) loadTasksCmd(accountID string, page int) tea.Cmd {
-	m.tasksLoading = true
+
 	return func() tea.Msg {
 		var rows []model.TaskPO
 		err := m.client.db.
@@ -20,17 +20,16 @@ func (m *appModel) loadTasksCmd(accountID string, page int) tea.Cmd {
 			Offset(page * 10).
 			Find(&rows).Error
 		if err != nil {
-			return tasksLoadedMsg{accountID: accountID, page: page, err: err}
+			return tasksLoadedMsg{err: err}
 		}
 		hasMore := len(rows) > 10
 		if hasMore {
 			rows = rows[:10]
 		}
 		return tasksLoadedMsg{
-			accountID: accountID,
-			page:      page,
-			rows:      rows,
-			hasMore:   hasMore,
+			page:    page,
+			rows:    rows,
+			hasMore: hasMore,
 		}
 	}
 }
@@ -61,30 +60,29 @@ func (m *appModel) syncTaskInspectorContent(gotoBottom bool) {
 
 func (m *appModel) updateTasks(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	acc, ok := m.activeAccount()
-	if !ok {
+	if !ok || len(m.tasks) == 0 {
 		switch msg.String() {
 		case "enter", "a", " ":
-			return m, m.switchTab(tabAccounts)
-		case "left":
-			return m, m.switchTab(tabCourses)
-		case "right":
-			return m, m.switchTab(tabSettings)
-		}
-		return m, nil
-	}
-
-	if len(m.tasks) == 0 {
-		switch msg.String() {
-		case "left":
-			return m, m.switchTab(tabCourses)
-		case "right":
-			return m, m.switchTab(tabSettings)
+			if !ok {
+				return m, m.switchTab(tabAccounts)
+			}
 		case "r":
-			return m, m.loadTasksCmd(acc.ID, m.tasksPage)
+			if ok {
+				return m, m.loadTasksCmd(acc.ID, m.tasksPage)
+			}
+		case "left":
+			return m, m.switchTab(tabCourses)
+		case "right":
+			return m, m.switchTab(tabSettings)
 		}
 		return m, nil
 	}
 
+	if msg.String() == "v" {
+		m.taskInspectJSON = !m.taskInspectJSON
+		m.syncTaskInspectorContent(!m.taskInspectJSON && m.taskAutoFollow)
+		return m, nil
+	}
 	if m.taskFocusLogs {
 		switch msg.String() {
 		case "esc", "left", "h":
@@ -92,10 +90,6 @@ func (m *appModel) updateTasks(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			return m, nil
 		case "right", "l":
 			return m, m.switchTab(tabSettings)
-		case "v":
-			m.taskInspectJSON = !m.taskInspectJSON
-			m.syncTaskInspectorContent(!m.taskInspectJSON && m.taskAutoFollow)
-			return m, nil
 		case " ":
 			if !m.taskInspectJSON {
 				m.taskAutoFollow = !m.taskAutoFollow
@@ -126,26 +120,6 @@ func (m *appModel) updateTasks(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	case "right", "l", "enter":
 		m.taskFocusLogs = true
 		return m, m.loadTaskLogsCmd(m.tasks[m.taskCursor].ID)
-	case "up", "k":
-		if m.taskCursor > 0 {
-			m.taskCursor--
-			if m.taskInspectJSON {
-				m.syncTaskInspectorContent(false)
-			}
-			return m, m.loadTaskLogsCmd(m.tasks[m.taskCursor].ID)
-		}
-	case "down", "j":
-		if m.taskCursor < len(m.tasks)-1 {
-			m.taskCursor++
-			if m.taskInspectJSON {
-				m.syncTaskInspectorContent(false)
-			}
-			return m, m.loadTaskLogsCmd(m.tasks[m.taskCursor].ID)
-		}
-	case "v":
-		m.taskInspectJSON = !m.taskInspectJSON
-		m.syncTaskInspectorContent(!m.taskInspectJSON && m.taskAutoFollow)
-		return m, nil
 	case "r":
 		return m, m.loadTasksCmd(acc.ID, m.tasksPage)
 	case "]", "n", "pgdown":
@@ -180,33 +154,15 @@ func (m *appModel) updateTasks(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 func (m *appModel) renderTasksView() string {
 	h := m.contentHeight()
 	if _, ok := m.activeAccount(); !ok {
-		panel := stylePanelFocused.Width(m.width - 2).Height(h - 2)
-		return panel.Render(renderEmptyState(
-			"请先登录学习通账号",
-			"切换到账号页完成登录后即可查看任务与日志",
-			m.width-6,
-			h-4,
-		))
+		return m.emptyPanel("请先登录学习通账号", "切换到账号页完成登录后即可查看任务与日志")
 	}
 
 	if m.tasksErr != "" && len(m.tasks) == 0 {
-		panel := stylePanelFocused.Width(m.width - 2).Height(h - 2)
-		return panel.Render(renderEmptyState(
-			"读取任务列表失败",
-			m.tasksErr,
-			m.width-6,
-			h-4,
-		))
+		return m.emptyPanel("读取任务列表失败", m.tasksErr)
 	}
 
 	if len(m.tasks) == 0 {
-		panel := stylePanelFocused.Width(m.width - 2).Height(h - 2)
-		return panel.Render(renderEmptyState(
-			"暂无任务",
-			"前往课程页勾选课程后即可启动任务",
-			m.width-6,
-			h-4,
-		))
+		return m.emptyPanel("暂无任务", "前往课程页勾选课程后即可启动任务")
 	}
 
 	if m.isWide() {
@@ -231,14 +187,13 @@ func (m *appModel) renderTaskListPanel(w, h int) string {
 	innerW := max(20, w-4)
 	pageInfo := fmt.Sprintf("第 %d 页", m.tasksPage+1)
 
-	titleStyle := stylePanelTitle
+	titleStyle := styleAccent
 	if !focused {
 		titleStyle = stylePanelTitleDim
 	}
 	title := titleStyle.Render(fmt.Sprintf("任务列表 (%d)", len(m.tasks)))
 	rightMeta := styleMuted.Render(pageInfo)
-	gap := max(1, innerW-lipgloss.Width(title)-lipgloss.Width(rightMeta))
-	header := title + strings.Repeat(" ", gap) + rightMeta
+	header := spread(title, rightMeta, innerW)
 
 	var lines []string
 	lines = append(lines, header, styleHeaderRule.Render(strings.Repeat("─", innerW)))
@@ -267,10 +222,7 @@ func (m *appModel) renderTaskListPanel(w, h int) string {
 
 		nameAvail := max(8, innerW-2-badgesW-2)
 		namePart := truncateDisplay(courseNames, nameAvail)
-		nameStyled := styleTextStrong.Render(namePart)
-		if selected && focused {
-			nameStyled = styleAccent.Render(namePart)
-		}
+		nameStyled := rowTitle(namePart, selected && focused)
 		topGap := max(1, innerW-2-lipgloss.Width(namePart)-badgesW)
 		line1 := nameStyled + strings.Repeat(" ", topGap) + badges
 
@@ -325,8 +277,7 @@ func (m *appModel) renderTaskLogPanel(w, h int) string {
 			rightHeader = styleBadgeWarn.Render("PAUSED")
 		}
 	}
-	gap := max(1, innerW-lipgloss.Width(leftHeader)-lipgloss.Width(rightHeader))
-	header := leftHeader + strings.Repeat(" ", gap) + rightHeader
+	header := spread(leftHeader, rightHeader, innerW)
 
 	summaryLine := fmt.Sprintf(
 		"%s  %s  进度 %s (%s)  失败 %s",
@@ -409,7 +360,7 @@ func (m *appModel) submitStopTask() (tea.Model, tea.Cmd) {
 	id := m.stopTargetID
 	return m, func() tea.Msg {
 		err := m.client.taskManager.StopTask(id)
-		return taskStoppedMsg{taskID: id, err: err}
+		return taskStoppedMsg{err: err}
 	}
 }
 
@@ -421,7 +372,7 @@ func (m *appModel) renderStopTaskModal() string {
 	cancelBtn := styleBtnInactive.Render(" 取消 ")
 	if m.stopConfirmBtn == 1 {
 		stopBtn = styleBtnInactive.Render(" 确认停止 ")
-		cancelBtn = styleBtnActive.Render(" 取消 ")
+		cancelBtn = styleTabActive.Render(" 取消 ")
 	}
 
 	var lines []string

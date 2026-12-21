@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"github.com/yatori-dev/yatori-xxt/internal/xxtcore/utils"
 	"io"
 	"net/http"
 	"net/url"
@@ -81,7 +80,7 @@ func (cache *Session) FetchTaskPageHTMLContext(ctx context.Context, taskType, ra
 	if len(body) > maxTaskScheduleHTMLSize {
 		return "", "", errors.New("任务页面响应过大")
 	}
-	utils.CookiesAddNoRepetition(&cache.cookies, res.Cookies())
+	cookiesAddNoRepetition(&cache.cookies, res.Cookies())
 	finalURL := target.String()
 	if res.Request != nil && res.Request.URL != nil {
 		finalURL = res.Request.URL.String()

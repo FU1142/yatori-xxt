@@ -106,9 +106,9 @@ func ListWorksContext(ctx context.Context, cache *api.Session, course Course) ([
 		return nil, err
 	}
 	for i := range works {
-		works[i].CourseId = firstNonEmpty(works[i].CourseId, course.CourseID)
-		works[i].ClazzId = firstNonEmpty(works[i].ClazzId, course.Key)
-		works[i].Cpi = firstNonEmpty(works[i].Cpi, strconv.Itoa(course.Cpi))
+		works[i].CourseId = FirstNonEmpty(works[i].CourseId, course.CourseID)
+		works[i].ClazzId = FirstNonEmpty(works[i].ClazzId, course.Key)
+		works[i].Cpi = FirstNonEmpty(works[i].Cpi, strconv.Itoa(course.Cpi))
 	}
 	return works, nil
 }
@@ -198,9 +198,9 @@ func enterWorkMobileContext(ctx context.Context, cache *api.Session, exam *Work)
 		}
 	}
 	cpi, answerId, enc := extractParams(enterHtml)
-	exam.Cpi = firstNonEmpty(cpi, exam.Cpi)
-	exam.AnswerId = firstNonEmpty(answerId, exam.AnswerId)
-	exam.Enc = firstNonEmpty(enc, exam.Enc)
+	exam.Cpi = FirstNonEmpty(cpi, exam.Cpi)
+	exam.AnswerId = FirstNonEmpty(answerId, exam.AnswerId)
+	exam.Enc = FirstNonEmpty(enc, exam.Enc)
 	if exam.Cpi == "" || exam.Enc == "" {
 		return errors.New("解析作业入口失败: 缺少 cpi 或 enc")
 	}
@@ -287,16 +287,16 @@ func (exam *Work) applyQuestionContext(q *WorkQuestion) error {
 			return fmt.Errorf("作业页面 %s=%s 与当前任务 %s 不一致", f.name, f.page, f.expected)
 		}
 	}
-	q.CourseId = firstNonEmpty(q.CourseId, exam.CourseId)
-	q.ClassId = firstNonEmpty(q.ClassId, exam.ClazzId)
-	q.WordId = firstNonEmpty(q.WordId, exam.TaskRefId)
-	q.AnswerId = firstNonEmpty(q.AnswerId, exam.AnswerId)
+	q.CourseId = FirstNonEmpty(q.CourseId, exam.CourseId)
+	q.ClassId = FirstNonEmpty(q.ClassId, exam.ClazzId)
+	q.WordId = FirstNonEmpty(q.WordId, exam.TaskRefId)
+	q.AnswerId = FirstNonEmpty(q.AnswerId, exam.AnswerId)
 	if q.AnswerId == "" {
 		return errors.New("作业页面缺少答题记录 workRelationAnswerId，已阻止保存")
 	}
 	q.ExamRelationId, q.RemainTimeParam, q.Tid, q.Referer = exam.ExamRelationId, exam.RemainTime, exam.TaskRefId, exam.Referer
-	q.SaveURL = firstNonEmpty(q.SaveURL, exam.SaveURL)
-	q.WorkTimesEnc = firstNonEmpty(q.WorkTimesEnc, exam.WorkTimesEnc)
+	q.SaveURL = FirstNonEmpty(q.SaveURL, exam.SaveURL)
+	q.WorkTimesEnc = FirstNonEmpty(q.WorkTimesEnc, exam.WorkTimesEnc)
 	return nil
 }
 

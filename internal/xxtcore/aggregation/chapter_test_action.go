@@ -5,7 +5,6 @@ import (
 	"errors"
 
 	"github.com/yatori-dev/yatori-xxt/internal/xxtcore/api"
-	"github.com/yatori-dev/yatori-xxt/internal/xxtcore/utils"
 )
 
 func SaveChapterWorkAnswerContext(ctx context.Context, userCache *api.Session, question api.Question, isSubmit bool) (string, error) {
@@ -29,7 +28,6 @@ func workNewSubmitAnswerAction(ctx context.Context, userCache *api.Session,
 		return answer, err
 	}
 
-	utils.Print(utils.DEBUG, utils.RunFuncName(), "触发图片验证码，需要人工处理")
 	if err := passCaptcha(ctx, userCache); err != nil {
 		return answer, err
 	}
@@ -38,6 +36,6 @@ func workNewSubmitAnswerAction(ctx context.Context, userCache *api.Session,
 	if err != nil {
 		return answer, err
 	}
-	utils.Print(utils.DEBUG, utils.RunFuncName(), "绕过成功")
+
 	return answer, nil
 }

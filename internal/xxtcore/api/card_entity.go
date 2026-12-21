@@ -3,7 +3,6 @@ package api
 import (
 	"errors"
 	"fmt"
-	"github.com/yatori-dev/yatori-xxt/internal/xxtcore/utils"
 	"iter"
 	"log"
 	"net/http"
@@ -141,8 +140,8 @@ func (p *Point) All() iter.Seq[PointValue] {
 }
 
 func ParsePoints(pointDTOs []Point) (videoDTOs []VideoPoint, workDTOs []WorkPoint, documentDTOs []DocumentPoint, hyperlinkDTOs []HyperlinkPoint, liveDTOs []LivePoint, bbsDTOs []BBSPoint) {
-	for i, card := range pointDTOs {
-		utils.Print(utils.DEBUG, strconv.Itoa(i))
+	for _, card := range pointDTOs {
+
 		for dto := range card.All() {
 			if !dto.IsSetted() {
 				continue

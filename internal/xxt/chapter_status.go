@@ -125,25 +125,11 @@ func fetchWithRetry(ctx context.Context, client *http.Client, endpoint string, c
 		if !errors.As(err, &ChapterStatusFailure) || !ChapterStatusFailure.Retryable || attempt == attempts {
 			return "", err
 		}
-		if !waitForRetry(ctx, delay) {
-			return "", ctx.Err()
+		if err := xxtapi.WaitForRetry(ctx, delay); err != nil {
+			return "", err
 		}
 	}
 	return "", lastErr
-}
-
-func waitForRetry(ctx context.Context, delay time.Duration) bool {
-	if delay <= 0 {
-		return ctx.Err() == nil
-	}
-	timer := time.NewTimer(delay)
-	defer timer.Stop()
-	select {
-	case <-ctx.Done():
-		return false
-	case <-timer.C:
-		return true
-	}
 }
 
 func fetchFrom(ctx context.Context, client *http.Client, endpoint string, cache *xxtapi.Session, ChapterStatusParams ChapterStatusParams) (string, error) {

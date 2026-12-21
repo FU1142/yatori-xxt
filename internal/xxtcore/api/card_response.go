@@ -8,8 +8,6 @@ import (
 	"net/http"
 	"strings"
 	"time"
-
-	"github.com/yatori-dev/yatori-xxt/internal/xxtcore/utils"
 )
 
 type CardResponseError struct {
@@ -41,7 +39,7 @@ func (cache *Session) fetchCardResource(ctx context.Context, client *http.Client
 			return "", err
 		}
 		if attempt > 0 {
-			if err := waitForRetry(ctx, time.Duration(1<<(attempt-1))*250*time.Millisecond); err != nil {
+			if err := WaitForRetry(ctx, time.Duration(1<<(attempt-1))*250*time.Millisecond); err != nil {
 				return "", err
 			}
 		}
@@ -75,7 +73,7 @@ func (cache *Session) fetchCardResource(ctx context.Context, client *http.Client
 		case card && !strings.Contains(string(body), "AttachmentSetting") && !strings.Contains(string(body), "blankTips") && !strings.Contains(string(body), "人脸识别") && !strings.Contains(string(body), "tipInfo"):
 			responseErr.Kind = "章节卡片响应异常：缺少 AttachmentSetting"
 		default:
-			utils.CookiesAddNoRepetition(&cache.cookies, res.Cookies())
+			cookiesAddNoRepetition(&cache.cookies, res.Cookies())
 			return string(body), nil
 		}
 		lastErr = responseErr

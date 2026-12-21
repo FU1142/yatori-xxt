@@ -9,7 +9,6 @@ import (
 	"image"
 	"image/png"
 	"regexp"
-	"strings"
 
 	xuexitongApi "github.com/yatori-dev/yatori-xxt/internal/xxtcore/api"
 	"github.com/yatori-dev/yatori-xxt/internal/xxtcore/ocr"
@@ -106,7 +105,7 @@ func SubmitSliderCaptchaContext(ctx context.Context, cache *xuexitongApi.Session
 func decodeSliderResponse(raw string, target any) error {
 	match := regexp.MustCompile(`(?s)^\s*cx_captcha_function\((\{.*\})\);?\s*$`).FindStringSubmatch(raw)
 	if len(match) != 2 {
-		return fmt.Errorf("滑块响应缺少 JSONP: %s", responseSummary(raw))
+		return fmt.Errorf("滑块响应缺少 JSONP: %s", xuexitongApi.ResponseSummary(raw, 256))
 	}
 	if err := json.Unmarshal([]byte(match[1]), target); err != nil {
 		return fmt.Errorf("解析滑块响应失败: %w", err)
@@ -158,13 +157,4 @@ func (slider *XueXiTSlider) PassContext(ctx context.Context, cache *xuexitongApi
 		return "", err
 	}
 	return SubmitSliderCaptchaContext(ctx, cache, prompt.Challenge, prompt.Token, x)
-}
-
-func responseSummary(value string) string {
-	const limit = 256
-	summary := strings.Join(strings.Fields(value), " ")
-	if len(summary) > limit {
-		return summary[:limit] + "..."
-	}
-	return summary
 }

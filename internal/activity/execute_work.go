@@ -4,58 +4,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	coursepkg "github.com/yatori-dev/yatori-xxt/internal/course"
 	"strings"
+
+	coursepkg "github.com/yatori-dev/yatori-xxt/internal/course"
 
 	"github.com/yatori-dev/yatori-xxt/internal/xxtcore/aggregation"
 	xuexitongApi "github.com/yatori-dev/yatori-xxt/internal/xxtcore/api"
 )
-
-func (activity *XXTActivity) defaultRunCourseWork(ctx context.Context, session *workerSession, course *aggregation.Course, state runProgressState) runProgressState {
-	works, err := coursepkg.PullWorkListContext(ctx, session.remoteSession, *course)
-	if err != nil {
-		activity.logCourse(course, "拉取课程作业列表失败: "+err.Error())
-		state.total++
-		state.failed++
-		activity.reportCourseUnitProgress(course, "课程作业", "课程作业列表", state, "拉取课程作业列表失败")
-		return state
-	}
-	runnable := make([]aggregation.Work, 0, len(works))
-	for _, work := range works {
-		if isRunnableWork(work) && activity.allowsItem(course.Key, coursepkg.WorkID(course.Key, work)) {
-			runnable = append(runnable, work)
-		}
-	}
-	state.total += len(runnable)
-	if len(runnable) == 0 {
-		activity.logCourse(course, "没有需要处理的课程作业")
-		return state
-	}
-	activity.reportProgress(ProgressUpdate{
-		CourseKey:       course.Key,
-		TotalUnits:      state.total,
-		CompletedUnits:  state.completed,
-		FailedUnits:     state.failed,
-		UnresolvedUnits: state.unresolved,
-		CurrentCourse:   course.CourseName,
-		CurrentKind:     "课程作业",
-		ClearChapter:    true,
-		Message:         "发现课程作业",
-	})
-	for i := range runnable {
-		if err := ctx.Err(); err != nil {
-			return state
-		}
-		work := runnable[i]
-		if err := activity.executeCourseWork(ctx, session, course, &work); err != nil && ctx.Err() == nil {
-			state.failed++
-			activity.log(fmt.Sprintf("[%s][课程作业][%s] 作业处理失败: %s", course.CourseName, work.Name, err.Error()))
-		} else if err == nil {
-			state.completed++
-		}
-	}
-	return state
-}
 
 func (activity *XXTActivity) runCourseWorkWithExecutor(ctx context.Context, executor *taskExecutor, course *aggregation.Course, state runProgressState) (any, error) {
 	value, err := executor.do(ctx, course, func(jobCtx context.Context, worker *workerSession) (any, error) {
@@ -80,19 +35,9 @@ func (activity *XXTActivity) runCourseWorkWithExecutor(ctx context.Context, exec
 		unit := taskUnit{Key: itemID, Meta: taskMeta{ItemID: itemID, CourseKey: course.Key, CourseName: course.CourseName, Kind: "课程作业", Title: work.Name}, Run: func(jobCtx context.Context, worker *workerSession) error {
 			return activity.executeCourseWork(jobCtx, worker, course, &work)
 		}}
-		units = append(units, activity.prepareListedUnit(course, unit, work.Status, isRunnableWork(work)))
+		units = append(units, activity.prepareListedUnit(course, unit, work.Status, coursepkg.WorkRunnable(work)))
 	}
-	state = activity.markMissingListedTargets(course, seen, "课程作业", state)
-	state.total += len(units)
-	result := activity.executeBatchSerialWithExecutor(ctx, executor, course, units, batchProgressState{courseKey: course.Key, courseName: course.CourseName, discoveredTotal: state.total, completedBefore: state.completed, failedBefore: state.failed, unresolvedBefore: state.unresolved})
-	state.completed += len(result.completed)
-	state.failed += len(result.failed) + len(result.terminalFailed)
-	state.unresolved += len(result.unfinished)
-	return state, result.err
-}
-
-func isRunnableWork(work aggregation.Work) bool {
-	return coursepkg.WorkRunnable(work)
+	return activity.runListedUnits(ctx, executor, course, "课程作业", units, seen, state)
 }
 
 const (

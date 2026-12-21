@@ -15,7 +15,6 @@ import (
 
 	"github.com/PuerkitoBio/goquery"
 	"github.com/yatori-dev/yatori-xxt/internal/xxtcore/question"
-	"github.com/yatori-dev/yatori-xxt/internal/xxtcore/utils"
 )
 
 var (
@@ -104,7 +103,7 @@ func (cache *Session) xxtAiInformAPIContext(ctx context.Context, clazzId, course
 			return "", err
 		}
 		addHeaders(req, map[string]string{
-			"User-Agent": utils.DefaultUserAgent, "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.7",
+			"User-Agent": defaultUserAgent, "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.7",
 			"Cache-Control": "max-age=0", "sec-ch-ua": `"Microsoft Edge";v="143", "Chromium";v="143", "Not A(Brand";v="24"`,
 			"sec-ch-ua-mobile": "?0", "sec-ch-ua-platform": `"Windows"`, "Upgrade-Insecure-Requests": "1",
 			"Sec-Fetch-Site": "none", "Sec-Fetch-Mode": "navigate", "Sec-Fetch-User": "?1", "Sec-Fetch-Dest": "document",
@@ -158,7 +157,7 @@ func (cache *Session) xxtAiAnswerAPIContext(ctx context.Context, cozeEnc, userId
 		return "", fmt.Errorf("创建学习通 AI 请求失败: %w", err)
 	}
 	addHeaders(req, map[string]string{
-		"User-Agent": utils.DefaultUserAgent, "sec-ch-ua-platform": `"Windows"`,
+		"User-Agent": defaultUserAgent, "sec-ch-ua-platform": `"Windows"`,
 		"sec-ch-ua": `"Microsoft Edge";v="143", "Chromium";v="143", "Not A(Brand";v="24"`, "sec-ch-ua-mobile": "?0",
 		"Origin": "https://stat2-ans.chaoxing.com", "Sec-Fetch-Site": "same-origin", "Sec-Fetch-Mode": "cors",
 		"Sec-Fetch-Dest": "empty", "Accept-Language": "zh-CN,zh;q=0.9,en;q=0.8,en-GB;q=0.7,en-US;q=0.6",

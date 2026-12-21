@@ -175,7 +175,7 @@ func collectReadTaskPointKeysFromRoot(card aggregation.Card, cardIndex int, root
 			if strings.EqualFold(attrValue(node, "module"), "insertreadV2") {
 				var data map[string]any
 				_ = json.Unmarshal([]byte(attrValue(node, "data")), &data)
-				jobID := firstNonEmpty(documentString(data["_jobid"]), documentString(data["jobid"]))
+				jobID := aggregation.FirstNonEmpty(documentString(data["_jobid"]), documentString(data["jobid"]))
 				if jobID != "" {
 					keys[strings.Join([]string{strconv.Itoa(card.KnowledgeID), strconv.Itoa(cardIndex), jobID}, ":")] = struct{}{}
 				} else {
@@ -231,7 +231,7 @@ func documentFromIframe(n *html.Node, chapter aggregation.KnowledgeItem) (Docume
 	if nested, ok := data["property"].(map[string]any); ok {
 		property = nested
 	}
-	name := firstNonEmpty(
+	name := aggregation.FirstNonEmpty(
 		documentString(property["name"]),
 		documentString(property["filename"]),
 		documentString(property["title"]),
@@ -239,7 +239,7 @@ func documentFromIframe(n *html.Node, chapter aggregation.KnowledgeItem) (Docume
 		documentString(data["name"]),
 		documentString(data["title"]),
 	)
-	extension := normalizeDocumentExtension(firstNonEmpty(
+	extension := normalizeDocumentExtension(aggregation.FirstNonEmpty(
 		documentString(property["type"]),
 		documentString(property["extension"]),
 		documentString(data["type"]),
@@ -250,7 +250,7 @@ func documentFromIframe(n *html.Node, chapter aggregation.KnowledgeItem) (Docume
 	if !ok {
 		return Document{}, false
 	}
-	objectID := firstNonEmpty(
+	objectID := aggregation.FirstNonEmpty(
 		documentString(property["objectid"]),
 		documentString(property["objectId"]),
 		documentString(data["objectid"]),
@@ -344,15 +344,6 @@ func firstNonEmptyValue(values ...any) any {
 		}
 	}
 	return nil
-}
-
-func firstNonEmpty(values ...string) string {
-	for _, value := range values {
-		if value = strings.TrimSpace(value); value != "" {
-			return value
-		}
-	}
-	return ""
 }
 
 func attrValue(node *html.Node, key string) string {

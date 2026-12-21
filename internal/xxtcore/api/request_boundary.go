@@ -22,12 +22,10 @@ var (
 	ErrRemoteWriteOutcomeUnknown  = errors.New("远端写入结果待确认")
 	ErrImageCaptchaRequired       = errors.New("触发验证码")
 	ErrChapterQuestionUnavailable = errors.New("章节测试主接口无权限")
-	sharedRequestTransport        = newSharedTransport()
-	sharedRequestClients          = newRequestClients(sharedRequestTransport)
+	sharedRequestClients          = newRequestClients(newSharedTransport())
 )
 
 type requestClients struct {
-	transport  *http.Transport
 	normal     *http.Client
 	noRedirect *http.Client
 }
@@ -67,7 +65,6 @@ func newSharedTransport() *http.Transport {
 
 func newRequestClients(transport *http.Transport) *requestClients {
 	return &requestClients{
-		transport: transport,
 		normal: &http.Client{
 			Transport: transport,
 			Timeout:   defaultRequestTimeout,
@@ -83,39 +80,29 @@ func newRequestClients(transport *http.Transport) *requestClients {
 }
 
 func (cache *Session) requestClient() *http.Client {
-	return cache.requestClients().normal
+	return sharedRequestClients.normal
 }
 
 func (cache *Session) noRedirectRequestClient() *http.Client {
-	return cache.requestClients().noRedirect
-}
-
-func (cache *Session) requestClients() *requestClients {
-	return sharedRequestClients
+	return sharedRequestClients.noRedirect
 }
 
 func validateResponse(operation string, response *http.Response, body []byte) error {
-	summary := responseSummary(body)
-	if response.StatusCode < http.StatusOK || response.StatusCode >= http.StatusMultipleChoices {
-		return &RemoteError{
-			Operation:   operation,
-			StatusCode:  response.StatusCode,
-			ContentType: response.Header.Get("Content-Type"),
-			BodySummary: summary,
+	var message string
+	if response.StatusCode >= http.StatusOK && response.StatusCode < http.StatusMultipleChoices {
+		var rejected bool
+		message, rejected = rejectedBusinessResponse(body)
+		if !rejected {
+			return nil
 		}
 	}
-
-	message, rejected := rejectedBusinessResponse(body)
-	if rejected {
-		return &RemoteError{
-			Operation:   operation,
-			StatusCode:  response.StatusCode,
-			ContentType: response.Header.Get("Content-Type"),
-			Message:     message,
-			BodySummary: summary,
-		}
+	return &RemoteError{
+		Operation:   operation,
+		StatusCode:  response.StatusCode,
+		ContentType: response.Header.Get("Content-Type"),
+		Message:     message,
+		BodySummary: responseSummary(body),
 	}
-	return nil
 }
 
 func rejectedBusinessResponse(body []byte) (string, bool) {
@@ -149,17 +136,20 @@ func rejectedBusinessResponse(body []byte) (string, bool) {
 }
 
 func responseSummary(body []byte) string {
-	const limit = 512
-	summary := strings.Join(strings.Fields(string(body)), " ")
+	return ResponseSummary(string(body), 512)
+}
+
+func ResponseSummary(body string, limit int) string {
+	summary := strings.Join(strings.Fields(body), " ")
 	if len(summary) > limit {
 		return summary[:limit] + "..."
 	}
 	return summary
 }
 
-func waitForRetry(ctx context.Context, duration time.Duration) error {
+func WaitForRetry(ctx context.Context, duration time.Duration) error {
 	if duration <= 0 {
-		return nil
+		return ctx.Err()
 	}
 	timer := time.NewTimer(duration)
 	defer timer.Stop()

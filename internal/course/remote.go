@@ -205,7 +205,7 @@ func pullDetailForCourseWith(ctx context.Context, selected aggregation.Course, a
 		incomplete := false
 		partialReasons := make([]string, 0, 4)
 		if len(nodes) > 0 {
-			if updated, stats, pointErr := fetchChapterStats(callCtx, cache, nodes, chapters, clazzID, atoiOrZero(cache.UserID), selected.Cpi, courseID); pointErr == nil {
+			if updated, stats, pointErr := fetchChapterStats(callCtx, cache, nodes, chapters, clazzID, AtoiOrZero(cache.UserID), selected.Cpi, courseID); pointErr == nil {
 				chapters = updated
 				blocked = stats
 			} else {
@@ -269,7 +269,7 @@ func summarizeBlockedChapters(chapters aggregation.ChapterList) BlockedStats {
 	return stats
 }
 
-func atoiOrZero(value string) int {
+func AtoiOrZero(value string) int {
 	number, err := strconv.Atoi(value)
 	if err != nil {
 		return 0

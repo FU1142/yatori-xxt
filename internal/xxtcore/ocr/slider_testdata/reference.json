@@ -1,0 +1,185 @@
+{
+  "reference": "CxKitty e02db4db5b385de7a77450685779be6055045c62 cxapi/captcha/image.py",
+  "opencv": "4.9.0",
+  "numpy": "1.26.4",
+  "seed": 20261017,
+  "cases": [
+    {
+      "name": "cropped_color",
+      "background": "cropped_color_background.png",
+      "cutout": "cropped_color_cutout.png",
+      "sha256": [
+        "c403019348e7b040b8c3cd03134853d95410654aa5fd510065799125edbe6324",
+        "70392f30451cf013f1d325c86751e69361b7038bd1f310d24061cad751f3c2f7"
+      ],
+      "contour_y": 22,
+      "offset": 132,
+      "error": false
+    },
+    {
+      "name": "transparent_original_rgb",
+      "background": "transparent_original_rgb_background.png",
+      "cutout": "transparent_original_rgb_cutout.png",
+      "sha256": [
+        "4222c891b9360602b3ee0fe3d3786ade58adebb420fa638adbb6889b277e69ff",
+        "4360d959109cc985250c545f0cfd04cfad8620d9f935daeed9101bcd09584738"
+      ],
+      "contour_y": 22,
+      "offset": 132,
+      "error": false
+    },
+    {
+      "name": "color_luminance_decoy",
+      "background": "color_luminance_decoy_background.png",
+      "cutout": "color_luminance_decoy_cutout.png",
+      "sha256": [
+        "98e55257eea322017ba05afc369b8a7243492fd243fca004d63770518c497d39",
+        "3e9adba823b3ec7f1fd1a3d8dd6bb0fe1533394b25cd94568e388622c6b77a01"
+      ],
+      "contour_y": 22,
+      "offset": 132,
+      "error": false
+    },
+    {
+      "name": "gray_rounding_to_zero",
+      "background": "gray_rounding_to_zero_background.png",
+      "cutout": "gray_rounding_to_zero_cutout.png",
+      "sha256": [
+        "f1a08b8925ce1bab9f2b3c0406054c01ec5acfc5072b94f24c7a21b79c797ae9",
+        "69acc04bc406d8fa0fd86d8bdb48713922b8df13c1f52e2b6bfd7cbaf418330c"
+      ],
+      "contour_y": 22,
+      "offset": 102,
+      "error": false
+    },
+    {
+      "name": "last_external_contour",
+      "background": "last_external_contour_background.png",
+      "cutout": "last_external_contour_cutout.png",
+      "sha256": [
+        "0228c98c28405140c9da098a5aa909f048857328e7edbcd10068a7bedbcc445c",
+        "240a888edae6853c8e6804fa108909cc79d4e9e3ff0286a2e3084a9c1ba41315"
+      ],
+      "contour_y": 93,
+      "offset": 106,
+      "error": false
+    },
+    {
+      "name": "nested_island",
+      "background": "nested_island_background.png",
+      "cutout": "nested_island_cutout.png",
+      "sha256": [
+        "79f4d1fec941a811416ff0bb05d9e9d7328f6bd493c242a2c6c990ca29474895",
+        "8c791b4dff27c30b9d07198c4de820c59e7273157b70cd474878f89f662a5a66"
+      ],
+      "contour_y": 20,
+      "offset": 84,
+      "error": false
+    },
+    {
+      "name": "diagonal_component",
+      "background": "diagonal_component_background.png",
+      "cutout": "diagonal_component_cutout.png",
+      "sha256": [
+        "f53fcf9c6a5da7a51952827cf56c1bb70709183ed30c65c89da00e01f34064e6",
+        "2b99e7ca2933a1647f3353fb128f5d292a7b04acf611716da56479bc83e09570"
+      ],
+      "contour_y": 17,
+      "offset": 67,
+      "error": false
+    },
+    {
+      "name": "constant_template",
+      "background": "constant_template_background.png",
+      "cutout": "constant_template_cutout.png",
+      "sha256": [
+        "1a76c4154aa9cd0f87b864601a64f2c8fad9b5d9d4cd4a8a2e7285411be83e80",
+        "19dcad1fafcd772270766cb4c374ec98ce801c30229d6529eb23dd8706ad192d"
+      ],
+      "contour_y": 31,
+      "offset": -5,
+      "error": false
+    },
+    {
+      "name": "constant_search",
+      "background": "constant_search_background.png",
+      "cutout": "constant_search_cutout.png",
+      "sha256": [
+        "71be5415c9ff1c4fa3e9eb927f83623a2597f39de1f4c63ed3f8d7bfdff20fd9",
+        "c8d76a993d32c21ebcbaf128db4bacbc831bb61a647dbc9cd797369173848abc"
+      ],
+      "contour_y": 26,
+      "offset": -5,
+      "error": false
+    },
+    {
+      "name": "equal_maxima_first",
+      "background": "equal_maxima_first_background.png",
+      "cutout": "equal_maxima_first_cutout.png",
+      "sha256": [
+        "8f020da09b796526f101ecb4aa1e109fc4b948409d3bab2771d8499b4166ee5d",
+        "6e6ef3dff28ca9760858d72b60c9e416a4534eba0bca4d8851243c4f9d6731e1"
+      ],
+      "contour_y": 24,
+      "offset": 26,
+      "error": false
+    },
+    {
+      "name": "bottom_clipped_slice",
+      "background": "bottom_clipped_slice_background.png",
+      "cutout": "bottom_clipped_slice_cutout.png",
+      "sha256": [
+        "f126ef1b1fe8abef0859a656df0c348eb7e4cf32b0695a2c2f88577498706fab",
+        "81d8daff1fbb5292c310cd9de6595aea33c04f14bab4655be7179ba2e756e2e3"
+      ],
+      "contour_y": 62,
+      "offset": 96,
+      "error": false
+    },
+    {
+      "name": "negative_slice_empty",
+      "background": "negative_slice_empty_background.png",
+      "cutout": "negative_slice_empty_cutout.png",
+      "sha256": [
+        "ac146c5427c9d2d02455a35f609919216701c77c120dc9653d485e66976931ba",
+        "a3b1e5c5cc0fba6ad5500ba9d81e1d4c29ffa57924ad3bd196fac709878352e5"
+      ],
+      "contour_y": 0,
+      "error": true
+    },
+    {
+      "name": "source_template_swap",
+      "background": "source_template_swap_background.png",
+      "cutout": "source_template_swap_cutout.png",
+      "sha256": [
+        "dc4cf91dae710f000550e7bc52d15c680f24f0e6c2c66b432b4a37c3c069a4f8",
+        "d8312a7a8ff53755799f1e3257a97941a2224f59b05f34a21a12b7aad0b448fe"
+      ],
+      "contour_y": 1,
+      "offset": 2,
+      "error": false
+    },
+    {
+      "name": "missing_contour",
+      "background": "missing_contour_background.png",
+      "cutout": "missing_contour_cutout.png",
+      "sha256": [
+        "4c1f9ff08e5c2a71fdf98b58f43a27e6f06b3ac6d2d6ecb1090d3853e48081c6",
+        "f63179fa533c73b2e1655c5b24ec7bea67a079277cd2d3c9ab29decac7531005"
+      ],
+      "contour_y": -1,
+      "error": true
+    },
+    {
+      "name": "empty_horizontal_slice",
+      "background": "empty_horizontal_slice_background.png",
+      "cutout": "empty_horizontal_slice_cutout.png",
+      "sha256": [
+        "4c1f9ff08e5c2a71fdf98b58f43a27e6f06b3ac6d2d6ecb1090d3853e48081c6",
+        "69601016d76923a7fb9dc80d01b27e74839d8d416ca53379593b0d3fd831dcd2"
+      ],
+      "contour_y": 20,
+      "error": true
+    }
+  ]
+}

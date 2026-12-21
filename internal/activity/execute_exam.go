@@ -4,19 +4,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
+
 	coursepkg "github.com/yatori-dev/yatori-xxt/internal/course"
 
 	"github.com/yatori-dev/yatori-xxt/internal/xxtcore/aggregation"
 	xuexitongApi "github.com/yatori-dev/yatori-xxt/internal/xxtcore/api"
 )
-
-func (activity *XXTActivity) defaultRunCourseExams(ctx context.Context, session *workerSession, course *aggregation.Course) error {
-	state := activity.defaultRunCourseExamUnits(ctx, session, course, runProgressState{})
-	if state.failed > 0 {
-		return fmt.Errorf("课程考试失败 %d 个", state.failed)
-	}
-	return ctx.Err()
-}
 
 func confirmRemoteExamWrite(ctx context.Context, remoteSession *xuexitongApi.Session, course *aggregation.Course, exam *aggregation.Exam) (bool, error) {
 	items, err := aggregation.ListExamsContext(ctx, remoteSession, *course)
@@ -30,54 +23,6 @@ func confirmRemoteExamWrite(ctx context.Context, remoteSession *xuexitongApi.Ses
 		}
 	}
 	return false, nil
-}
-
-func (activity *XXTActivity) defaultRunCourseExamUnits(ctx context.Context, session *workerSession, course *aggregation.Course, state runProgressState) runProgressState {
-	exams, err := coursepkg.PullExamListContext(ctx, session.remoteSession, *course)
-	if err != nil {
-		activity.logCourse(course, "拉取考试列表失败: "+err.Error())
-		state.total++
-		state.failed++
-		activity.reportCourseUnitProgress(course, "考试", "考试列表", state, "拉取考试列表失败")
-		return state
-	}
-	settings := activity.courseSettings(course)
-	runnable := make([]aggregation.Exam, 0, len(exams))
-	for i := range exams {
-		if !settings.allowsExam(exams[i].Name) || !isRunnableExam(exams[i]) || !activity.allowsItem(course.Key, coursepkg.ExamID(course.Key, exams[i])) {
-			continue
-		}
-		runnable = append(runnable, exams[i])
-	}
-	state.total += len(runnable)
-	if len(runnable) == 0 {
-		activity.logCourse(course, "没有需要处理的考试")
-		return state
-	}
-	activity.reportProgress(ProgressUpdate{
-		CourseKey:       course.Key,
-		TotalUnits:      state.total,
-		CompletedUnits:  state.completed,
-		FailedUnits:     state.failed,
-		UnresolvedUnits: state.unresolved,
-		CurrentCourse:   course.CourseName,
-		CurrentKind:     "考试",
-		ClearChapter:    true,
-		Message:         "发现课程考试",
-	})
-	for i := range runnable {
-		if err := ctx.Err(); err != nil {
-			return state
-		}
-		exam := runnable[i]
-		if err := activity.executeExam(ctx, session, course, &exam); err != nil && ctx.Err() == nil {
-			state.failed++
-			activity.log(fmt.Sprintf("[%s][考试][%s] 考试处理失败: %s", course.CourseName, exam.Name, err.Error()))
-		} else if err == nil {
-			state.completed++
-		}
-	}
-	return state
 }
 
 func (activity *XXTActivity) runCourseExamsWithExecutor(ctx context.Context, executor *taskExecutor, course *aggregation.Course, state runProgressState) (any, error) {
@@ -104,19 +49,9 @@ func (activity *XXTActivity) runCourseExamsWithExecutor(ctx context.Context, exe
 		unit := taskUnit{Key: itemID, Meta: taskMeta{ItemID: itemID, CourseKey: course.Key, CourseName: course.CourseName, Kind: "考试", Title: exam.Name}, Run: func(jobCtx context.Context, worker *workerSession) error {
 			return activity.executeExam(jobCtx, worker, course, &exam)
 		}}
-		units = append(units, activity.prepareListedUnit(course, unit, exam.Status, isRunnableExam(exam)))
+		units = append(units, activity.prepareListedUnit(course, unit, exam.Status, coursepkg.ExamRunnable(exam)))
 	}
-	state = activity.markMissingListedTargets(course, seen, "考试", state)
-	state.total += len(units)
-	result := activity.executeBatchSerialWithExecutor(ctx, executor, course, units, batchProgressState{courseKey: course.Key, courseName: course.CourseName, discoveredTotal: state.total, completedBefore: state.completed, failedBefore: state.failed, unresolvedBefore: state.unresolved})
-	state.completed += len(result.completed)
-	state.failed += len(result.failed) + len(result.terminalFailed)
-	state.unresolved += len(result.unfinished)
-	return state, result.err
-}
-
-func isRunnableExam(exam aggregation.Exam) bool {
-	return coursepkg.ExamRunnable(exam)
+	return activity.runListedUnits(ctx, executor, course, "考试", units, seen, state)
 }
 
 func (activity *XXTActivity) executeExam(ctx context.Context, session *workerSession, course *aggregation.Course, exam *aggregation.Exam) error {

@@ -11,7 +11,6 @@ import (
 	"strings"
 
 	"github.com/yatori-dev/yatori-xxt/internal/xxtcore/api"
-	"github.com/yatori-dev/yatori-xxt/internal/xxtcore/utils"
 )
 
 type Course struct {
@@ -83,8 +82,8 @@ type KnowledgeItem struct {
 
 func FetchCourseOutlineContext(ctx context.Context, cache *api.Session, cpi, key int) (chaptersList ChapterList, ok bool, err error) {
 	chapter, err := cache.FetchChapterContext(ctx, cpi, key, 3, nil)
-	if err != nil && isHTTP403(err) {
-		utils.Print(utils.DEBUG, "课程章节请求返回403，重登后重试一次")
+	if err != nil && IsHTTPStatus(err, 403) {
+
 		if authErr := Reauthenticate(ctx, cache); authErr != nil {
 			return ChapterList{}, false, authErr
 		}
@@ -162,7 +161,7 @@ func FetchCourseOutlineContext(ctx context.Context, cache *api.Session, cpi, key
 		Knowledge: knowledgeItems,
 	}
 	if len(chaptersList.Knowledge) == 0 {
-		utils.Print(utils.DEBUG, "["+cache.Name+"] "+"["+chaptersList.ChatID+"] "+" 课程章节为空")
+
 		return ChapterList{}, false, errors.New("[" + cache.Name + "] " + "[" + chaptersList.ChatID + "] " + " 课程章节为空")
 	}
 	sort.Slice(chaptersList.Knowledge, func(i, j int) bool {
@@ -180,12 +179,8 @@ func FetchCourseOutlineContext(ctx context.Context, cache *api.Session, cpi, key
 		}
 		return len(iLabelParts) < len(jLabelParts)
 	})
-	utils.Print(utils.DEBUG, "["+cache.Name+"] "+"获取课程章节成功 (共 ", utils.Yellow, strconv.Itoa(len(chaptersList.Knowledge)), utils.Default, " 个) ")
-	return chaptersList, true, nil
-}
 
-func isHTTP403(err error) bool {
-	return IsHTTPStatus(err, 403)
+	return chaptersList, true, nil
 }
 
 func IsHTTPStatus(err error, status int) bool {
@@ -193,10 +188,10 @@ func IsHTTPStatus(err error, status int) bool {
 	return errors.As(err, &remoteErr) && remoteErr.StatusCode == status
 }
 
-func firstNonEmpty(values ...string) string {
+func FirstNonEmpty(values ...string) string {
 	for _, value := range values {
-		if strings.TrimSpace(value) != "" {
-			return strings.TrimSpace(value)
+		if value = strings.TrimSpace(value); value != "" {
+			return value
 		}
 	}
 	return ""

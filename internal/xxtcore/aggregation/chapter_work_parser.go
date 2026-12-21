@@ -9,7 +9,6 @@ import (
 	"github.com/PuerkitoBio/goquery"
 	api "github.com/yatori-dev/yatori-xxt/internal/xxtcore/api"
 	qcore "github.com/yatori-dev/yatori-xxt/internal/xxtcore/question"
-	"github.com/yatori-dev/yatori-xxt/internal/xxtcore/utils"
 )
 
 func ParseChapterWorkQuestion(page string) (api.Question, error) {
@@ -30,11 +29,7 @@ func ParseChapterWorkQuestion(page string) (api.Question, error) {
 	if message := cleanText(doc.Find("p.blankTips").First().Text()); message != "" {
 		return question, fmt.Errorf("章节测试拉取失败: %s", message)
 	}
-	if info, infoErr := utils.ParseWorkInform(doc); infoErr != nil {
-		return question, fmt.Errorf("解析章节测试提交参数失败: %w", infoErr)
-	} else {
-		fillChapterQuestionInfo(&question, info)
-	}
+	fillChapterQuestionInfo(&question, doc)
 
 	blocks := doc.Find("div.Py-mian1")
 	if blocks.Length() == 0 {
@@ -127,13 +122,21 @@ func ParseChapterWorkQuestion(page string) (api.Question, error) {
 	return question, nil
 }
 
-func fillChapterQuestionInfo(question *api.Question, info map[string]interface{}) {
-	set := func(dst *string, key string) {
-		if value, ok := info[key].(string); ok {
-			*dst = value
+func fillChapterQuestionInfo(question *api.Question, doc *goquery.Document) {
+	doc.Find(".chapter-title").Each(func(i int, title *goquery.Selection) {
+		if name, ok := title.Attr("workname"); ok {
+			question.Title = name
+		} else if i == 0 {
+			question.Title = title.Text()
 		}
+	})
+	set := func(dst *string, key string) {
+		doc.Find("input#" + key).Each(func(_ int, input *goquery.Selection) {
+			if value, ok := input.Attr("value"); ok {
+				*dst = value
+			}
+		})
 	}
-	set(&question.Title, "title")
 	set(&question.JobId, "jobid")
 	set(&question.WorkId, "workId")
 	set(&question.Cpi, "cpi")

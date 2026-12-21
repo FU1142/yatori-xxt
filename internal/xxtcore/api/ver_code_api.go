@@ -18,7 +18,6 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/yatori-dev/yatori-xxt/internal/xxtcore/utils"
 )
 
 const (
@@ -44,7 +43,7 @@ func (cache *Session) FetchImageCaptchaContext(ctx context.Context) (image.Image
 		return nil, err
 	}
 	defer res.Body.Close()
-	utils.CookiesAddNoRepetition(&cache.cookies, res.Cookies())
+	cookiesAddNoRepetition(&cache.cookies, res.Cookies())
 	if res.StatusCode < http.StatusOK || res.StatusCode >= http.StatusMultipleChoices {
 		return nil, fmt.Errorf("验证码图片 HTTP 状态异常: %d", res.StatusCode)
 	}
@@ -71,7 +70,7 @@ func (cache *Session) VerifyImageCaptchaContext(ctx context.Context, code string
 		return false, err
 	}
 	defer res.Body.Close()
-	utils.CookiesAddNoRepetition(&cache.cookies, res.Cookies())
+	cookiesAddNoRepetition(&cache.cookies, res.Cookies())
 	switch res.StatusCode {
 	case http.StatusFound:
 		return true, nil
@@ -142,7 +141,7 @@ func (cache *Session) sliderGetContext(ctx context.Context, path string, query u
 		return "", err
 	}
 	defer res.Body.Close()
-	utils.CookiesAddNoRepetition(&cache.cookies, res.Cookies())
+	cookiesAddNoRepetition(&cache.cookies, res.Cookies())
 	body, err := io.ReadAll(res.Body)
 	if err != nil {
 		return "", fmt.Errorf("读取滑块验证码响应失败: %w", err)
@@ -213,7 +212,7 @@ func doCaptchaRequest(ctx context.Context, client *http.Client, request func() (
 		if !isCaptchaConnectionError(err) || attempt == captchaMaxAttempts-1 {
 			return nil, err
 		}
-		if err := waitForRetry(ctx, delay); err != nil {
+		if err := WaitForRetry(ctx, delay); err != nil {
 			return nil, err
 		}
 	}

@@ -173,10 +173,29 @@ func TestExpiredCourseDetailIsRemoved(t *testing.T) {
 	if _, ok := service.cachedCourseDetail(key); ok {
 		t.Fatal("expired detail served as fresh")
 	}
-	service.detailMu.Lock()
+	service.mu.Lock()
 	_, ok := service.detailCache.entries[key]
-	service.detailMu.Unlock()
+	service.mu.Unlock()
 	if ok {
 		t.Fatal("expired detail remained cached")
+	}
+}
+
+func TestInvalidateCourseDetailsRejectsOldWrites(t *testing.T) {
+	s := NewService(nil, nil)
+	cards := []aggregation.Card{{Title: "test"}}
+	for _, key := range []string{"a|1", "a|10", "b|1"} {
+		s.storeCourseDetail(key[:1], key, &Detail{}, 0)
+		s.storeChapterCards(key[:1], key+"|2", cards, 0)
+	}
+	s.InvalidateCourseDetails("a", "1")
+	s.storeCourseDetail("a", "a|1", &Detail{}, 0)
+	s.storeChapterCards("a", "a|1|2", cards, 0)
+	for key, want := range map[string]bool{"a|1": false, "a|10": true, "b|1": true} {
+		_, detail := s.cachedCourseDetail(key)
+		_, chapter := s.cachedChapterCards(key + "|2")
+		if detail != want || chapter != want {
+			t.Fatalf("%s detail=%v chapter=%v want=%v", key, detail, chapter, want)
+		}
 	}
 }

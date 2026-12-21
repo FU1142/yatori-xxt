@@ -8,7 +8,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/yatori-dev/yatori-xxt/internal/xxtcore/utils"
 	"image"
 	"image/color"
 	"image/draw"
@@ -91,7 +90,7 @@ func (cache *Session) cxKittyFaceRequest(ctx context.Context, method, target str
 	if err != nil {
 		return nil, err
 	}
-	utils.CookiesAddNoRepetition(&cache.cookies, res.Cookies())
+	cookiesAddNoRepetition(&cache.cookies, res.Cookies())
 	if res.StatusCode < 200 || res.StatusCode >= 300 {
 		return nil, fmt.Errorf("考试人脸接口 HTTP %d: %s", res.StatusCode, body)
 	}

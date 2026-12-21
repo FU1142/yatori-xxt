@@ -1,0 +1,57 @@
+{
+  "cxkitty": "e02db4db5b385de7a77450685779be6055045c62",
+  "ddddocr": "1.4.11",
+  "numpy": "1.26.4",
+  "pillow": "10.2.0",
+  "opencv": "4.9.0",
+  "onnxruntime": "1.17.1",
+  "model_sha256": "b1d5e1344954355b10b40632062b8a9def06bcc33229fb667274662bf31dcf3f",
+  "charset_sha256": "638d18459f06663ad9c5239072fa4280dbdad40435329ea98f578ba3f5774bf2",
+  "cases": [
+    {
+      "name": "text_104",
+      "text": "ab27",
+      "width": 151
+    },
+    {
+      "name": "text_140",
+      "text": "aB27",
+      "width": 203
+    },
+    {
+      "name": "odd_size",
+      "text": "aB27",
+      "width": 144
+    },
+    {
+      "name": "downsample",
+      "text": "aB2",
+      "width": 150
+    },
+    {
+      "name": "same_size",
+      "text": "lB2",
+      "width": 64
+    },
+    {
+      "name": "tall",
+      "text": "",
+      "width": 20
+    },
+    {
+      "name": "transparent",
+      "text": "aB2",
+      "width": 149
+    },
+    {
+      "name": "color_threshold",
+      "text": "",
+      "width": 96
+    },
+    {
+      "name": "blank",
+      "text": "",
+      "width": 151
+    }
+  ]
+}

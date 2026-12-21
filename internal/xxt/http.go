@@ -11,10 +11,6 @@ import (
 	xxtapi "github.com/yatori-dev/yatori-xxt/internal/xxtcore/api"
 )
 
-func logAuthProtocolFailure(_ context.Context, stage, target string, status int, body []byte, err error) {
-	logProtocolFailure(stage, target, status, body, err)
-}
-
 func NewHTTPClient(_ *xxtapi.Session) *http.Client {
 	return &http.Client{Transport: http.DefaultTransport.(*http.Transport).Clone(), Timeout: 20 * time.Second}
 }
@@ -62,7 +58,6 @@ func DoWithHeaders(ctx context.Context, client *http.Client, cache *xxtapi.Sessi
 type replayBody struct {
 	data []byte
 	err  error
-	done bool
 }
 
 func (b *replayBody) Read(p []byte) (int, error) {
@@ -81,10 +76,6 @@ func (b *replayBody) Read(p []byte) (int, error) {
 		b.err = nil
 		return 0, err
 	}
-	if b.done {
-		return 0, io.EOF
-	}
-	b.done = true
 	return 0, io.EOF
 }
 

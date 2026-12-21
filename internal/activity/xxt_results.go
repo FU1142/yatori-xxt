@@ -80,3 +80,13 @@ func (activity *XXTActivity) reportCourseUnitProgress(course *aggregation.Course
 		Message:         message,
 	})
 }
+
+func (activity *XXTActivity) runListedUnits(ctx context.Context, executor *taskExecutor, course *aggregation.Course, kind string, units []taskUnit, seen map[string]struct{}, state runProgressState) (runProgressState, error) {
+	state = activity.markMissingListedTargets(course, seen, kind, state)
+	state.total += len(units)
+	result := activity.executeBatchSerialWithExecutor(ctx, executor, course, units, batchProgressState{courseKey: course.Key, courseName: course.CourseName, discoveredTotal: state.total, completedBefore: state.completed, failedBefore: state.failed, unresolvedBefore: state.unresolved})
+	state.completed += len(result.completed)
+	state.failed += len(result.failed) + len(result.terminalFailed)
+	state.unresolved += len(result.unfinished)
+	return state, result.err
+}

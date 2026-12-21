@@ -44,10 +44,6 @@ func pullWorkListContext(ctx context.Context, cache *xuexitongApi.Session, cours
 	return works, nil
 }
 
-func PullWorkListContext(ctx context.Context, cache *xuexitongApi.Session, course aggregation.Course) ([]aggregation.Work, error) {
-	return pullWorkListContext(ctx, cache, course)
-}
-
 func pullExamListContext(ctx context.Context, cache *xuexitongApi.Session, course aggregation.Course) ([]aggregation.Exam, error) {
 	if course.State == 1 {
 		return []aggregation.Exam{}, nil
@@ -82,10 +78,6 @@ func keepListedWork(work aggregation.Work) bool {
 
 func keepListedExam(exam aggregation.Exam) bool {
 	return !aggregation.IsCompletedExamStatus(exam.Status) || exam.CanRedo
-}
-
-func PullExamListContext(ctx context.Context, cache *xuexitongApi.Session, course aggregation.Course) ([]aggregation.Exam, error) {
-	return pullExamListContext(ctx, cache, course)
 }
 
 func isCourseTaskOpen(item courseTaskListItem) bool {

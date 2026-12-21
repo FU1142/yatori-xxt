@@ -150,7 +150,7 @@ func postLogin(ctx context.Context, cache *xxtapi.Session) (string, []*http.Cook
 	defer resp.Body.Close()
 	body, err := readLimitedLoginBody(resp.Body)
 	if err != nil {
-		logAuthProtocolFailure(ctx, "login.read", req.URL.String(), resp.StatusCode, body, err)
+		logProtocolFailure("login.read", req.URL.String(), resp.StatusCode, body, err)
 		return string(body), nil, resp.StatusCode, err
 	}
 	if resp.StatusCode >= 500 {

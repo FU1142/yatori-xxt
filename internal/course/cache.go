@@ -3,12 +3,12 @@ package course
 import (
 	"context"
 	"errors"
-	"github.com/yatori-dev/yatori-xxt/internal/config"
 	"log"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/yatori-dev/yatori-xxt/internal/config"
 	"github.com/yatori-dev/yatori-xxt/internal/xxtcore/aggregation"
 	"golang.org/x/sync/singleflight"
 )
@@ -60,8 +60,11 @@ func (m *Service) PullCourses(accountID string, user config.User) ([]aggregation
 }
 
 func (m *Service) CachedCatalog(accountID string) []aggregation.Course {
-	courses, _, _ := m.cachedCourseCatalog(accountID)
-	return courses
+	entry, fresh := m.cachedCourseCatalog(accountID)
+	if !fresh {
+		return nil
+	}
+	return cloneCourses(entry.courses)
 }
 
 func (m *Service) PullCoursesContext(ctx context.Context, accountID string, user config.User) ([]aggregation.Course, error) {
@@ -81,86 +84,58 @@ func (m *Service) PullCoursesWithStatusContext(ctx context.Context, accountID st
 		return result.Courses, result.SourceStatus, err
 	}
 
-	if courses, status, ok := m.cachedCourseCatalog(accountID); ok {
-		return courses, status, nil
+	entry, fresh := m.cachedCourseCatalog(accountID)
+	if fresh {
+		return cloneCourses(entry.courses), entry.sourceStatus, nil
 	}
-	if m.warm {
-		if courses, status, ok := m.staleCourseCatalog(accountID); ok {
-			go m.refreshCourseCatalog(accountID, user)
-			return courses, status, nil
-		}
-	}
-
 	generation := m.cacheGeneration(accountID)
 	flightKey := accountID + "|" + strconv.FormatUint(generation, 10)
 	resultChannel := m.catalog.group.DoChan(flightKey, func() (any, error) {
-		if courses, status, ok := m.cachedCourseCatalog(accountID); ok {
-			return CatalogResult{Courses: courses, SourceStatus: status}, nil
+		if entry, fresh := m.cachedCourseCatalog(accountID); fresh {
+			return CatalogResult{Courses: entry.courses, SourceStatus: entry.sourceStatus}, nil
 		}
 		sharedCtx, cancel := context.WithTimeout(context.Background(), defaultRemoteCallTimeout)
 		defer cancel()
-		return m.refreshCourseCatalogValue(sharedCtx, accountID, user, generation)
+		catalog, err := m.pullCourseCatalogRemote(sharedCtx, user)
+		if err == nil {
+			m.storeCourseCatalog(accountID, catalog.Courses, catalog.SourceStatus, generation)
+		}
+		return catalog, err
 	})
+	if m.warm && m.now().Before(entry.staleTill) {
+		go func() {
+			if result := <-resultChannel; result.Err != nil {
+				log.Printf("课程缓存后台刷新失败 account=%s generation=%d: %v", accountID, generation, result.Err)
+			}
+		}()
+		return cloneCourses(entry.courses), entry.sourceStatus, nil
+	}
 	select {
 	case result := <-resultChannel:
 		if result.Err != nil {
 			return nil, CatalogSourceStatus{}, result.Err
 		}
-		catalog, _ := result.Val.(CatalogResult)
+		catalog := result.Val.(CatalogResult)
 		return cloneCourses(catalog.Courses), catalog.SourceStatus, nil
 	case <-ctx.Done():
 		return nil, CatalogSourceStatus{}, ctx.Err()
 	}
 }
 
-func (m *Service) refreshCourseCatalog(accountID string, user config.User) {
-	generation := m.cacheGeneration(accountID)
-	flightKey := accountID + "|" + strconv.FormatUint(generation, 10)
-	_, err, _ := m.catalog.group.Do(flightKey, func() (any, error) {
-		if courses, status, ok := m.cachedCourseCatalog(accountID); ok {
-			return CatalogResult{Courses: courses, SourceStatus: status}, nil
-		}
-		sharedCtx, cancel := context.WithTimeout(context.Background(), defaultRemoteCallTimeout)
-		defer cancel()
-		return m.refreshCourseCatalogValue(sharedCtx, accountID, user, generation)
-	})
-	if err != nil {
-		log.Printf("课程缓存后台刷新失败 account=%s generation=%d: %v", accountID, generation, err)
-	}
-}
-
-func (m *Service) refreshCourseCatalogValue(ctx context.Context, accountID string, user config.User, generation uint64) (any, error) {
-	result, err := m.pullCourseCatalogRemote(ctx, user)
-	if err != nil {
-		return nil, err
-	}
-	m.storeCourseCatalog(accountID, result.Courses, result.SourceStatus, generation)
-	return CatalogResult{Courses: cloneCourses(result.Courses), SourceStatus: result.SourceStatus}, nil
-}
-
-func (m *Service) PullCourseDetailContext(ctx context.Context, accountID string, user config.User, classID string) (*Detail, error) {
-	if ctx == nil {
-		ctx = context.Background()
-	}
-	return m.pullCourseDetailCached(ctx, accountID, user, classID)
-}
-
 func (m *Service) InvalidateCourseCatalog(accountID string) {
 	if m == nil || accountID == "" {
 		return
 	}
-	m.generationMu.Lock()
+	m.mu.Lock()
+	defer m.mu.Unlock()
 	m.generations[accountID]++
-	m.catalogMu.Lock()
 	delete(m.catalog.entries, accountID)
-	m.catalogMu.Unlock()
-	m.invalidateCourseDetailCache(accountID)
-	m.generationMu.Unlock()
+	m.invalidateDetailsLocked(accountID + "|")
 }
 
 func (m *Service) cacheGeneration(accountID string) uint64 {
-	m.generationMu.Lock()
-	defer m.generationMu.Unlock()
+	m.mu.Lock()
+	defer m.mu.Unlock()
 	return m.generations[accountID]
 }
 
@@ -168,48 +143,40 @@ func (m *Service) InvalidateCourseDetails(accountID, classID string) {
 	if m == nil || accountID == "" || classID == "" {
 		return
 	}
-	m.generationMu.Lock()
-	defer m.generationMu.Unlock()
+	m.mu.Lock()
+	defer m.mu.Unlock()
 	m.generations[accountID]++
 	key := courseDetailCacheKey(accountID, classID)
-	prefix := key + "|"
-	m.detailMu.Lock()
-	for cachedKey := range m.detailCache.entries {
-		if cachedKey == key || strings.HasPrefix(cachedKey, prefix) {
-			delete(m.detailCache.entries, cachedKey)
+	delete(m.detailCache.entries, key)
+	m.invalidateDetailsLocked(key + "|")
+}
+
+func (m *Service) invalidateDetailsLocked(prefix string) {
+	for key := range m.detailCache.entries {
+		if strings.HasPrefix(key, prefix) {
+			delete(m.detailCache.entries, key)
 		}
 	}
-	m.detailMu.Unlock()
-	m.invalidateChapterCardsCache(prefix)
+	for key := range m.chapterCardsCache.entries {
+		if strings.HasPrefix(key, prefix) {
+			m.removeChapterCardsCacheEntry(key)
+		}
+	}
 }
 
-func (m *Service) cachedCourseCatalog(accountID string) ([]aggregation.Course, CatalogSourceStatus, bool) {
-	m.catalogMu.Lock()
+func (m *Service) cachedCourseCatalog(accountID string) (courseCatalogCacheEntry, bool) {
+	m.mu.Lock()
 	entry, ok := m.catalog.entries[accountID]
-	m.catalogMu.Unlock()
-	if !ok || m.now().After(entry.expiresAt) {
-		return nil, CatalogSourceStatus{}, false
-	}
-	return cloneCourses(entry.courses), entry.sourceStatus, true
-}
-
-func (m *Service) staleCourseCatalog(accountID string) ([]aggregation.Course, CatalogSourceStatus, bool) {
-	m.catalogMu.Lock()
-	entry, ok := m.catalog.entries[accountID]
-	m.catalogMu.Unlock()
-	if !ok || !m.now().Before(entry.staleTill) {
-		return nil, CatalogSourceStatus{}, false
-	}
-	return cloneCourses(entry.courses), entry.sourceStatus, true
+	m.mu.Unlock()
+	return entry, ok && !m.now().After(entry.expiresAt)
 }
 
 func (m *Service) storeCourseCatalog(accountID string, courses []aggregation.Course, status CatalogSourceStatus, generation uint64) {
-	m.generationMu.Lock()
-	defer m.generationMu.Unlock()
+	m.mu.Lock()
+	defer m.mu.Unlock()
 	if m.generations[accountID] != generation {
 		return
 	}
-	m.catalogMu.Lock()
 	for key, entry := range m.catalog.entries {
 		if !m.now().Before(entry.staleTill) {
 			delete(m.catalog.entries, key)
@@ -221,21 +188,18 @@ func (m *Service) storeCourseCatalog(accountID string, courses []aggregation.Cou
 		expiresAt:    m.now().Add(m.catalogTTL),
 		staleTill:    m.now().Add(m.catalogTTL + 30*time.Minute),
 	}
-	m.catalogMu.Unlock()
 }
 
 func cloneCourses(courses []aggregation.Course) []aggregation.Course {
-	if len(courses) == 0 {
-		return []aggregation.Course{}
-	}
-	cloned := make([]aggregation.Course, len(courses))
-	copy(cloned, courses)
-	return cloned
+	return append([]aggregation.Course{}, courses...)
 }
 
-func (m *Service) pullCourseDetailCached(ctx context.Context, accountID string, user config.User, classID string) (*Detail, error) {
+func (m *Service) PullCourseDetailContext(ctx context.Context, accountID string, user config.User, classID string) (*Detail, error) {
 	if m == nil {
 		return nil, errors.New("课程服务不可用")
+	}
+	if ctx == nil {
+		ctx = context.Background()
 	}
 	if accountID == "" || classID == "" || m.detailTTL <= 0 {
 		return m.pullCourseDetailRemote(ctx, accountID, user, classID)
@@ -261,14 +225,14 @@ func (m *Service) pullCourseDetailCached(ctx context.Context, accountID string, 
 		if courseDetailCacheable(detail) {
 			m.storeCourseDetail(accountID, key, detail, generation)
 		}
-		return cloneCourseDetail(detail), nil
+		return detail, nil
 	})
 	select {
 	case result := <-resultChannel:
 		if result.Err != nil {
 			return nil, result.Err
 		}
-		detail, _ := result.Val.(*Detail)
+		detail := result.Val.(*Detail)
 		return cloneCourseDetail(detail), nil
 	case <-ctx.Done():
 		return nil, ctx.Err()
@@ -296,7 +260,6 @@ func (m *Service) pullCourseCatalogRemote(ctx context.Context, user config.User)
 }
 
 func (m *Service) pullCourseDetailRemote(ctx context.Context, accountID string, user config.User, classID string) (*Detail, error) {
-	ctx = m.withChapterCardsCache(ctx, accountID, classID)
 	if m.contextDetailer == nil {
 		if m.detailer == nil {
 			return nil, errors.New("课程详情拉取器未配置")
@@ -316,23 +279,23 @@ func (m *Service) pullCourseDetailRemote(ctx context.Context, accountID string, 
 }
 
 func (m *Service) cachedCourseDetail(key string) (*Detail, bool) {
-	m.detailMu.Lock()
+	m.mu.Lock()
 	entry, ok := m.detailCache.entries[key]
 	if !ok || !m.now().Before(entry.expiresAt) {
 		delete(m.detailCache.entries, key)
-		m.detailMu.Unlock()
+		m.mu.Unlock()
 		return nil, false
 	}
-	m.detailMu.Unlock()
+	m.mu.Unlock()
 	return cloneCourseDetail(entry.detail), true
 }
+
 func (m *Service) storeCourseDetail(accountID, key string, detail *Detail, generation uint64) {
-	m.generationMu.Lock()
-	defer m.generationMu.Unlock()
+	m.mu.Lock()
+	defer m.mu.Unlock()
 	if m.generations[accountID] != generation {
 		return
 	}
-	m.detailMu.Lock()
 	for cachedKey, entry := range m.detailCache.entries {
 		if !m.now().Before(entry.expiresAt) {
 			delete(m.detailCache.entries, cachedKey)
@@ -342,22 +305,6 @@ func (m *Service) storeCourseDetail(accountID, key string, detail *Detail, gener
 		detail:    cloneCourseDetail(detail),
 		expiresAt: m.now().Add(m.detailTTL),
 	}
-	m.detailMu.Unlock()
-}
-
-func (m *Service) invalidateCourseDetailCache(accountID string) {
-	if accountID == "" {
-		return
-	}
-	prefix := accountID + "|"
-	m.detailMu.Lock()
-	for key := range m.detailCache.entries {
-		if len(key) >= len(prefix) && key[:len(prefix)] == prefix {
-			delete(m.detailCache.entries, key)
-		}
-	}
-	m.detailMu.Unlock()
-	m.invalidateChapterCardsCache(prefix)
 }
 
 func courseDetailCacheKey(accountID, classID string) string {

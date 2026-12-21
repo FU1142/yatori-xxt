@@ -6,8 +6,6 @@ import (
 	"io"
 	"net/http"
 	"strings"
-
-	"github.com/yatori-dev/yatori-xxt/internal/xxtcore/utils"
 )
 
 func (cache *Session) sendChapterWorkSubmission(client *http.Client, req *http.Request) (string, error) {
@@ -21,7 +19,7 @@ func (cache *Session) sendChapterWorkSubmission(client *http.Client, req *http.R
 	if err != nil {
 		return "", fmt.Errorf("%w: 读取章节测试任务点提交响应失败: %w", ErrRemoteWriteOutcomeUnknown, err)
 	}
-	utils.CookiesAddNoRepetition(&cache.cookies, resp.Cookies())
+	cookiesAddNoRepetition(&cache.cookies, resp.Cookies())
 	if strings.Contains(string(body), "请输入验证码") || strings.Contains(string(body), "请输入图片中的验证码") {
 		return string(body), ErrImageCaptchaRequired
 	}

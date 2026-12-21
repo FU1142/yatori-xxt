@@ -339,3 +339,38 @@ func TestLocalAccountDeletionIsAtomic(t *testing.T) {
 		}
 	}
 }
+
+func TestMenuKeyboardAndWheelNavigation(t *testing.T) {
+	m := newAppModel(context.Background(), testClient(t, filepath.Join(t.TempDir(), "local.db")))
+	for _, mode := range []loginMode{loginPassword, loginSMS} {
+		m.prepareLoginInputs(mode)
+		m.Update(keyMsg("down"))
+		typeString(m, "23")
+		m.Update(keyMsg("up"))
+		typeString(m, "1")
+		fields := m.loginInputs()
+		if fields[0].Value() != "1" || fields[1].Value() != "23" {
+			t.Fatalf("输入焦点错误: %d", mode)
+		}
+	}
+	m.activeTab = tabSettings
+	m.Update(keyMsg("down"))
+	m.Update(tea.MouseMsg{Button: tea.MouseButtonWheelDown})
+	if m.settingCursor != settingRowQBAPIKey {
+		t.Fatal("设置项移动错误")
+	}
+	m.Update(tea.MouseMsg{Button: tea.MouseButtonWheelUp})
+	m.Update(keyMsg("k"))
+	m.Update(keyMsg("up"))
+	if m.settingCursor != 0 {
+		t.Fatal("光标越界")
+	}
+	m.openAIModal(-1)
+	for _, v := range []string{"A", "B", "C", "D"} {
+		typeString(m, v)
+		m.Update(keyMsg("tab"))
+	}
+	if m.aiFocus != 0 || m.aiNameIn.Value() != "A" || m.aiBaseURLIn.Value() != "B" || m.aiAPIKeyIn.Value() != "C" || m.aiModelIn.Value() != "D" {
+		t.Fatal("AI 输入焦点错误")
+	}
+}

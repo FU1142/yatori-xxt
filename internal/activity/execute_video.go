@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	coursepkg "github.com/yatori-dev/yatori-xxt/internal/course"
 	"net"
 	"strings"
 	"time"
@@ -17,7 +18,7 @@ var errVideoUnconfirmed = errors.New("视频已播放至末尾，但远端尚未
 var errVideoOutTime = errors.New("观看时长超过阈值")
 
 func (activity *XXTActivity) runMediaTask(ctx context.Context, session *workerSession, meta taskMeta, course aggregation.Course, knowledge aggregation.KnowledgeItem, mediaPoint xuexitongApi.VideoPoint, classID int, prefetch taskPrefetch) error {
-	courseID := atoiOrZero(course.CourseID)
+	courseID := coursepkg.AtoiOrZero(course.CourseID)
 	card := prefetch.Card
 	enc := prefetch.Enc
 	if card == nil {

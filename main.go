@@ -13,7 +13,6 @@ import (
 	"gorm.io/gorm/logger"
 
 	"github.com/yatori-dev/yatori-xxt/internal/tui"
-	"github.com/yatori-dev/yatori-xxt/internal/xxtcore/utils"
 )
 
 func useExecutableDirectory() error {
@@ -43,10 +42,6 @@ func main() {
 		os.Exit(2)
 	}
 	logger.Default = logger.New(log.New(os.Stderr, "", log.LstdFlags), logger.Config{LogLevel: logger.Warn})
-	if err := utils.InitializeAssets(); err != nil {
-		fmt.Fprintln(os.Stderr, err)
-		os.Exit(1)
-	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	err := tui.Run(ctx, os.Stdin, os.Stdout, os.Stderr)
 	stop()

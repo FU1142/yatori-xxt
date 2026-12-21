@@ -16,6 +16,12 @@ import (
 	xuexitongApi "github.com/yatori-dev/yatori-xxt/internal/xxtcore/api"
 )
 
+func (activity *XXTActivity) runCourse(ctx context.Context, course *aggregation.Course) courseRunResult {
+	executor := newTaskExecutor(activity, activity.taskWorkerCount())
+	defer executor.close()
+	return activity.runCourseWithInitialScan(ctx, executor, course, nil)
+}
+
 func TestRunReturnsErrorWhenNoCoursesMatch(t *testing.T) {
 	act := &XXTActivity{
 		User: configUserForTest(),
@@ -1182,54 +1188,6 @@ func TestRunMarksScanUnavailableAfterRetryAsUnconfirmed(t *testing.T) {
 	result := act.Run(context.Background())
 	if result.Err != nil || result.FailedCourses != 0 || result.UnconfirmedCourses != 1 {
 		t.Fatalf("Run() = %+v, want one unconfirmed course and no failed course", result)
-	}
-}
-
-func TestRunCancelsOtherCoursesOnTaskInterruption(t *testing.T) {
-	t.Skip("proxy endpoint outage interruption removed with proxy layer")
-}
-
-func testRunCancelsOtherCourses(t *testing.T, reason error) {
-	t.Helper()
-	var interrupted int32
-	act := &XXTActivity{
-		User: configUserForTest(),
-		pullCourses: func(context.Context) ([]aggregation.Course, error) {
-			return []aggregation.Course{
-				{Key: "1", CourseID: "1", CourseName: "课程A", IsStart: true},
-				{Key: "2", CourseID: "2", CourseName: "课程B", IsStart: true},
-			}, nil
-		},
-		createWorkerSession: func(context.Context, *aggregation.Course, int) (*workerSession, error) {
-			return &workerSession{name: "worker"}, nil
-		},
-		scanCourse: func(_ context.Context, _ *workerSession, course *aggregation.Course, _ map[string]struct{}, _ []blockedNode) (scanResult, error) {
-			return scanResult{units: []taskUnit{{
-				Key:  "interrupt-" + course.Key,
-				Meta: taskMeta{CourseKey: course.Key, CourseName: course.CourseName},
-				Run: func(ctx context.Context, _ *workerSession) error {
-					if atomic.CompareAndSwapInt32(&interrupted, 0, 1) {
-						return reason
-					}
-					<-ctx.Done()
-					return ctx.Err()
-				},
-			}}}, nil
-		},
-		runCourseExams: func(context.Context, *workerSession, *aggregation.Course) error {
-			return nil
-		},
-	}
-
-	done := make(chan RunSummary, 1)
-	go func() { done <- act.Run(context.Background()) }()
-	select {
-	case result := <-done:
-		if !errors.Is(result.Err, reason) {
-			t.Fatalf("Run() error = %v, want %v", result.Err, reason)
-		}
-	case <-time.After(time.Second):
-		t.Fatal("Run() did not cancel other courses after a task interruption")
 	}
 }
 

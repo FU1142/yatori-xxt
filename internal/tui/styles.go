@@ -46,178 +46,36 @@ var (
 )
 
 var (
-	styleAccountPillActive = lipgloss.NewStyle().
-				Foreground(colorSuccess).
-				Background(colorSuccessBg).
-				Bold(true).
-				Padding(0, 1)
-
-	styleAccountPillEmpty = lipgloss.NewStyle().
-				Foreground(colorWarning).
-				Background(colorWarningBg).
-				Padding(0, 1)
-
-	styleRunningPill = lipgloss.NewStyle().
-				Foreground(colorSecondary).
-				Background(colorSurfaceHi).
-				Bold(true).
-				Padding(0, 1)
-
-	styleTabActive = lipgloss.NewStyle().
-			Bold(true).
-			Foreground(colorDarkText).
-			Background(colorPrimary).
-			Padding(0, 2)
-
-	styleTabInactive = lipgloss.NewStyle().
-				Foreground(colorMuted).
-				Background(colorSurface).
-				Padding(0, 2)
-
-	styleHeaderRule = lipgloss.NewStyle().
-			Foreground(colorBorder)
-
-	stylePanel = lipgloss.NewStyle().
-			Border(lipgloss.RoundedBorder()).
-			BorderForeground(colorBorder).
-			Padding(0, 1)
-
-	stylePanelFocused = lipgloss.NewStyle().
-				Border(lipgloss.RoundedBorder()).
-				BorderForeground(colorPrimary).
-				Padding(0, 1)
-
-	stylePanelTitle = lipgloss.NewStyle().
-			Bold(true).
-			Foreground(colorPrimary)
-
-	stylePanelTitleDim = lipgloss.NewStyle().
-				Bold(true).
-				Foreground(colorMuted)
-
-	styleSectionTitle = lipgloss.NewStyle().
-				Bold(true).
-				Foreground(colorAccent)
-
 	styleText       = lipgloss.NewStyle().Foreground(colorText)
 	styleTextStrong = lipgloss.NewStyle().Bold(true).Foreground(colorTextStrong)
 	styleMuted      = lipgloss.NewStyle().Foreground(colorMuted)
 	styleSubtle     = lipgloss.NewStyle().Foreground(colorSubtle)
 	styleAccent     = lipgloss.NewStyle().Bold(true).Foreground(colorPrimary)
-	styleSuccess    = lipgloss.NewStyle().Bold(true).Foreground(colorSuccess)
-	styleWarning    = lipgloss.NewStyle().Bold(true).Foreground(colorWarning)
-	styleDanger     = lipgloss.NewStyle().Bold(true).Foreground(colorDanger)
+	styleSuccess    = styleAccent.Foreground(colorSuccess)
+	styleWarning    = styleAccent.Foreground(colorWarning)
+	styleDanger     = styleAccent.Foreground(colorDanger)
 
-	styleCursorActive   = lipgloss.NewStyle().Foreground(colorPrimary).Bold(true)
-	styleCursorInactive = lipgloss.NewStyle().Foreground(colorSubtle)
+	styleHeaderRule    = lipgloss.NewStyle().Foreground(colorBorder)
+	stylePanel         = lipgloss.NewStyle().Border(lipgloss.RoundedBorder()).BorderForeground(colorBorder).Padding(0, 1)
+	stylePanelFocused  = stylePanel.BorderForeground(colorPrimary)
+	stylePanelTitleDim = styleMuted.Bold(true)
+	styleSectionTitle  = styleAccent.Foreground(colorAccent)
+	styleModalBox      = stylePanelFocused.Padding(1, 2)
+	styleModalDanger   = styleModalBox.BorderForeground(colorDanger)
 
-	styleCheckboxOn  = lipgloss.NewStyle().Foreground(colorSuccess).Bold(true)
-	styleCheckboxOff = lipgloss.NewStyle().Foreground(colorSubtle)
-
-	styleBadgeSuccess = lipgloss.NewStyle().
-				Foreground(colorSuccess).
-				Background(colorSuccessBg).
-				Bold(true).
-				Padding(0, 1)
-
-	styleBadgeInfo = lipgloss.NewStyle().
-			Foreground(colorSecondary).
-			Background(colorSurfaceHi).
-			Bold(true).
-			Padding(0, 1)
-
-	styleBadgeWarn = lipgloss.NewStyle().
-			Foreground(colorWarning).
-			Background(colorWarningBg).
-			Bold(true).
-			Padding(0, 1)
-
-	styleBadgeDanger = lipgloss.NewStyle().
-				Foreground(colorDanger).
-				Background(colorDangerBg).
-				Bold(true).
-				Padding(0, 1)
-
-	styleBadgeMuted = lipgloss.NewStyle().
-			Foreground(colorMuted).
-			Background(colorSurface).
-			Padding(0, 1)
-
-	styleBadgePrimary = lipgloss.NewStyle().
-				Foreground(colorDarkText).
-				Background(colorPrimary).
-				Bold(true).
-				Padding(0, 1)
-
-	styleBadgeViolet = lipgloss.NewStyle().
-				Foreground(colorDarkText).
-				Background(colorAccent).
-				Bold(true).
-				Padding(0, 1)
-
-	styleBtnActive = lipgloss.NewStyle().
-			Bold(true).
-			Foreground(colorDarkText).
-			Background(colorPrimary).
-			Padding(0, 2)
-
-	styleBtnDangerActive = lipgloss.NewStyle().
-				Bold(true).
-				Foreground(colorWhite).
-				Background(colorDanger).
-				Padding(0, 2)
-
-	styleBtnInactive = lipgloss.NewStyle().
-				Foreground(colorMuted).
-				Background(colorSurfaceHi).
-				Padding(0, 2)
-
-	styleModalBox = lipgloss.NewStyle().
-			Border(lipgloss.RoundedBorder()).
-			BorderForeground(colorPrimary).
-			Padding(1, 2)
-
-	styleModalDanger = lipgloss.NewStyle().
-				Border(lipgloss.RoundedBorder()).
-				BorderForeground(colorDanger).
-				Padding(1, 2)
-
-	styleInputFocused = lipgloss.NewStyle().
-				Border(lipgloss.RoundedBorder()).
-				BorderForeground(colorPrimary).
-				Padding(0, 1)
-
-	styleInputBlurred = lipgloss.NewStyle().
-				Border(lipgloss.RoundedBorder()).
-				BorderForeground(colorBorder).
-				Padding(0, 1)
-
-	styleKeyCap = lipgloss.NewStyle().
-			Bold(true).
-			Foreground(colorPrimary).
-			Background(colorPrimaryBg).
-			Padding(0, 1)
-
-	styleKeyDesc = lipgloss.NewStyle().
-			Foreground(colorMuted)
-
-	styleToastSuccess = lipgloss.NewStyle().
-				Foreground(colorSuccess).
-				Background(colorSuccessBg).
-				Bold(true).
-				Padding(0, 1)
-
-	styleToastError = lipgloss.NewStyle().
-			Foreground(colorDanger).
-			Background(colorDangerBg).
-			Bold(true).
-			Padding(0, 1)
-
-	styleToastInfo = lipgloss.NewStyle().
-			Foreground(colorSecondary).
-			Background(colorSurfaceHi).
-			Bold(true).
-			Padding(0, 1)
+	styleBadgeSuccess     = styleSuccess.Background(colorSuccessBg).Padding(0, 1)
+	styleBadgeInfo        = styleBadgeSuccess.Foreground(colorSecondary).Background(colorSurfaceHi)
+	styleBadgeWarn        = styleWarning.Background(colorWarningBg).Padding(0, 1)
+	styleBadgeDanger      = styleDanger.Background(colorDangerBg).Padding(0, 1)
+	styleBadgeMuted       = styleMuted.Background(colorSurface).Padding(0, 1)
+	styleBadgePrimary     = styleBadgeSuccess.Foreground(colorDarkText).Background(colorPrimary)
+	styleBadgeViolet      = styleBadgePrimary.Background(colorAccent)
+	styleAccountPillEmpty = styleWarning.Bold(false).Background(colorWarningBg).Padding(0, 1)
+	styleTabActive        = styleBadgePrimary.Padding(0, 2)
+	styleTabInactive      = styleBadgeMuted.Padding(0, 2)
+	styleBtnDangerActive  = styleTabActive.Foreground(colorWhite).Background(colorDanger)
+	styleBtnInactive      = styleTabInactive.Background(colorSurfaceHi)
+	styleKeyCap           = styleAccent.Background(colorPrimaryBg).Padding(0, 1)
 )
 
 func clean(s string) string {
@@ -319,7 +177,7 @@ func kindBadge(kind string) string {
 }
 
 func keyHint(key, desc string) string {
-	return styleKeyCap.Render(key) + " " + styleKeyDesc.Render(desc)
+	return styleKeyCap.Render(key) + " " + styleMuted.Render(desc)
 }
 
 func formatKeyBar(hints []string, maxWidth int) string {
@@ -343,14 +201,35 @@ func formatKeyBar(hints []string, maxWidth int) string {
 	return strings.Join(out, "  ")
 }
 
-func renderEmptyState(title, subtitle string, width, height int) string {
+func spread(left, right string, width int) string {
+	return left + strings.Repeat(" ", max(1, width-lipgloss.Width(left)-lipgloss.Width(right))) + right
+}
+
+func renderInput(view string, width int, focused bool) string {
+	box := stylePanel
+	if focused {
+		box = stylePanelFocused
+	}
+	return box.Width(width).Render(view)
+}
+
+func rowTitle(content string, selected bool) string {
+	if selected {
+		return styleAccent.Render(content)
+	}
+	return styleTextStrong.Render(content)
+}
+
+func (m *appModel) emptyPanel(title, subtitle string) string {
+	h := m.contentHeight()
 	body := lipgloss.JoinVertical(
 		lipgloss.Center,
 		styleTextStrong.Render(title),
 		"",
 		styleMuted.Render(subtitle),
 	)
-	return lipgloss.Place(max(10, width), max(5, height), lipgloss.Center, lipgloss.Center, body)
+	content := lipgloss.Place(max(10, m.width-6), max(5, h-4), lipgloss.Center, lipgloss.Center, body)
+	return stylePanelFocused.Width(m.width - 2).Height(h - 2).Render(content)
 }
 
 func renderRow(selected, focused bool, width int, content string) string {
@@ -359,9 +238,9 @@ func renderRow(selected, focused bool, width int, content string) string {
 	}
 	if selected {
 		if focused {
-			return styleCursorActive.Render("> ") + padRight(content, width-2)
+			return styleAccent.Render("> ") + padRight(content, width-2)
 		}
-		return styleCursorInactive.Render("| ") + padRight(content, width-2)
+		return styleSubtle.Render("| ") + padRight(content, width-2)
 	}
 	return "  " + padRight(content, width-2)
 }

@@ -13,7 +13,7 @@ type Message struct {
 	Content string `json:"content"`
 }
 
-func normalizeJSONAnswerContent(raw string) string {
+func NormalizeJSONAnswerContent(raw string) string {
 	s := strings.TrimSpace(raw)
 	if s == "" {
 		return s
@@ -45,8 +45,4 @@ func normalizeJSONAnswerContent(raw string) string {
 		return strings.TrimSpace(s[l : r+1])
 	}
 	return strings.TrimSpace(s)
-}
-
-func NormalizeJSONAnswerContent(raw string) string {
-	return normalizeJSONAnswerContent(raw)
 }

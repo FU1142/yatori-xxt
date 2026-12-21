@@ -6,7 +6,6 @@ import (
 	"github.com/yatori-dev/yatori-xxt/internal/model"
 	"log"
 	"maps"
-	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -94,13 +93,13 @@ func (h *ProgressHub) Start(taskID string) {
 	h.persist(taskID, item, nil)
 }
 
-func (h *ProgressHub) Restore(taskID string, status string) {
+func (h *ProgressHub) Restore(taskID string) {
 	if h == nil || taskID == "" {
 		return
 	}
 	unlock := h.lockTask(taskID)
 	defer unlock()
-	item, courseUnits, found := h.loadPersisted(taskID, status)
+	item, courseUnits, found := h.loadPersisted(taskID)
 	if !found {
 		return
 	}
@@ -112,19 +111,6 @@ func (h *ProgressHub) Restore(taskID string, status string) {
 	h.mu.Unlock()
 }
 
-func (h *ProgressHub) Reload(taskID string, status string) {
-	unlock := h.lockTask(taskID)
-	defer unlock()
-	item, courseUnits, found := h.loadPersisted(taskID, status)
-	if !found {
-		return
-	}
-	h.mu.Lock()
-	h.items[taskID] = item
-	h.courseUnits[taskID] = courseUnits
-	h.mu.Unlock()
-}
-
 func (h *ProgressHub) Update(taskID string, update activity.ProgressUpdate) {
 	if h == nil || taskID == "" {
 		return
@@ -133,7 +119,7 @@ func (h *ProgressHub) Update(taskID string, update activity.ProgressUpdate) {
 	defer unlock()
 	now := time.Now()
 	h.mu.Lock()
-	item := cloneTaskProgress(h.items[taskID])
+	item := h.items[taskID]
 	fullSnapshot := update.CourseFinished || update.UnitResult != nil
 	if update.CourseKey != "" && strings.TrimSpace(update.CurrentCourse) != "" {
 		courses := h.courseUnits[taskID]
@@ -215,36 +201,21 @@ func (h *ProgressHub) Update(taskID string, update activity.ProgressUpdate) {
 			item.FailedUnits += course.Failed
 			item.UnresolvedUnits += course.Unresolved
 			item.UnfinishedUnits += course.Unfinished
-			var failedTaskPoints, failedWorks, failedExams, unresolvedTaskPoints, unresolvedWorks, unresolvedExams int
+			var failed, unresolved [progressUnitExam + 1]int
 			for _, result := range course.UnitResults {
-				category := classifyProgressUnit(result.Kind)
-				if result.Status == "failed" {
-					switch category {
-					case progressUnitTaskPoint:
-						failedTaskPoints++
-					case progressUnitWork:
-						failedWorks++
-					case progressUnitExam:
-						failedExams++
-					}
-				}
-				if result.Status == "unresolved" {
-					switch category {
-					case progressUnitTaskPoint:
-						unresolvedTaskPoints++
-					case progressUnitWork:
-						unresolvedWorks++
-					case progressUnitExam:
-						unresolvedExams++
-					}
+				switch result.Status {
+				case "failed":
+					failed[classifyProgressUnit(result.Kind)]++
+				case "unresolved":
+					unresolved[classifyProgressUnit(result.Kind)]++
 				}
 			}
-			item.FailedTaskPoints += max(course.FailedTaskPoints, failedTaskPoints)
-			item.FailedWorks += max(course.FailedWorks, failedWorks)
-			item.FailedExams += max(course.FailedExams, failedExams)
-			item.UnresolvedTaskPoints += max(course.UnresolvedTaskPoints, unresolvedTaskPoints)
-			item.UnresolvedWorks += max(course.UnresolvedWorks, unresolvedWorks)
-			item.UnresolvedExams += max(course.UnresolvedExams, unresolvedExams)
+			item.FailedTaskPoints += max(course.FailedTaskPoints, failed[progressUnitTaskPoint])
+			item.FailedWorks += max(course.FailedWorks, failed[progressUnitWork])
+			item.FailedExams += max(course.FailedExams, failed[progressUnitExam])
+			item.UnresolvedTaskPoints += max(course.UnresolvedTaskPoints, unresolved[progressUnitTaskPoint])
+			item.UnresolvedWorks += max(course.UnresolvedWorks, unresolved[progressUnitWork])
+			item.UnresolvedExams += max(course.UnresolvedExams, unresolved[progressUnitExam])
 		}
 	} else if update.TotalUnits > 0 && update.CourseKey == "" {
 		fullSnapshot = fullSnapshot || item.TotalUnits != update.TotalUnits || item.CompletedUnits != update.CompletedUnits ||
@@ -295,10 +266,6 @@ func courseProgressCountsChanged(course courseUnitProgress, update activity.Prog
 		course.UnresolvedTaskPoints != update.UnresolvedTaskPoints || course.UnresolvedWorks != update.UnresolvedWorks || course.UnresolvedExams != update.UnresolvedExams
 }
 
-func cloneTaskProgress(item ProgressView) ProgressView {
-	return item
-}
-
 func (h *ProgressHub) Finish(taskID string, status string, message string) {
 	if h == nil || taskID == "" {
 		return
@@ -310,7 +277,7 @@ func (h *ProgressHub) Finish(taskID string, status string, message string) {
 	_, hasCourseUnits := h.courseUnits[taskID]
 	h.mu.Unlock()
 	if !exists || !hasCourseUnits {
-		if item, courseUnits, found := h.loadPersisted(taskID, status); found {
+		if item, courseUnits, found := h.loadPersisted(taskID); found {
 			h.mu.Lock()
 			if !exists {
 				h.items[taskID] = item
@@ -344,20 +311,14 @@ func (h *ProgressHub) Get(taskID string, status string) ProgressView {
 	}
 	h.mu.Lock()
 	item, ok := h.items[taskID]
-	if ok {
-		item = cloneTaskProgress(item)
-	}
 	h.mu.Unlock()
-	if !ok {
-		if item, found := h.loadSummary(taskID); found {
-			return item
-		}
-		if taskStatusActive(status) {
-			return ProgressView{Message: "服务重启后等待进度恢复"}
-		}
-		return ProgressView{Message: "暂无进度"}
+	if ok {
+		return item
 	}
-	return item
+	if item, found := h.loadSummary(taskID); found {
+		return item
+	}
+	return unavailableProgress(status)
 }
 
 func (h *ProgressHub) GetWithStored(taskID, status, stored string) ProgressView {
@@ -366,9 +327,6 @@ func (h *ProgressHub) GetWithStored(taskID, status, stored string) ProgressView 
 	}
 	h.mu.Lock()
 	item, ok := h.items[taskID]
-	if ok {
-		item = cloneTaskProgress(item)
-	}
 	h.mu.Unlock()
 	if ok {
 		return item
@@ -379,19 +337,24 @@ func (h *ProgressHub) GetWithStored(taskID, status, stored string) ProgressView 
 			return snapshot
 		}
 	}
+	return unavailableProgress(status)
+}
+
+func unavailableProgress(status string) ProgressView {
 	if taskStatusActive(status) {
 		return ProgressView{Message: "服务重启后等待进度恢复"}
 	}
 	return ProgressView{Message: "暂无进度"}
 }
 
-func (h *ProgressHub) GetCourseUnitsMap(taskID string) map[string]courseUnitProgress {
-	if h == nil || taskID == "" {
-		return nil
-	}
+func (h *ProgressHub) resumeUnits(taskID string) map[string]map[string]activity.UnitResult {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	return cloneCourseUnitProgress(h.courseUnits[taskID])
+	units := make(map[string]map[string]activity.UnitResult, len(h.courseUnits[taskID]))
+	for key, course := range h.courseUnits[taskID] {
+		units[key] = maps.Clone(course.UnitResults)
+	}
+	return units
 }
 
 func (h *ProgressHub) lockTask(taskID string) func() {
@@ -425,7 +388,7 @@ func (h *ProgressHub) persist(taskID string, item ProgressView, courseUnits map[
 		}
 		updates["course_identifiers_json"] = identifiersJSON
 	}
-	if h.persistUpdates(taskID, item, updates) {
+	if h.persistUpdates(taskID, updates) {
 		h.mu.Lock()
 		delete(h.snapshotDirty, taskID)
 		h.mu.Unlock()
@@ -450,10 +413,10 @@ func (h *ProgressHub) persistSummary(taskID string, item ProgressView) {
 	if err != nil {
 		return
 	}
-	h.persistUpdates(taskID, item, map[string]any{"progress_summary_json": string(data)})
+	h.persistUpdates(taskID, map[string]any{"progress_summary_json": string(data)})
 }
 
-func (h *ProgressHub) persistUpdates(taskID string, item ProgressView, updates map[string]any) bool {
+func (h *ProgressHub) persistUpdates(taskID string, updates map[string]any) bool {
 	if err := h.db.Model(&model.TaskPO{}).Where("id = ?", taskID).Updates(updates).Error; err != nil {
 		log.Printf("任务进度保存失败 task=%s: %v", taskID, err)
 		return false
@@ -486,7 +449,7 @@ func classifyProgressUnit(kind string) progressUnitCategory {
 	}
 }
 
-func (h *ProgressHub) loadPersisted(taskID string, status string) (ProgressView, map[string]courseUnitProgress, bool) {
+func (h *ProgressHub) loadPersisted(taskID string) (ProgressView, map[string]courseUnitProgress, bool) {
 	if h == nil || h.db == nil || taskID == "" {
 		return ProgressView{}, nil, false
 	}
@@ -513,7 +476,7 @@ func (h *ProgressHub) loadPersisted(taskID string, status string) (ProgressView,
 		snapshot.Message = summary.Message
 		snapshot.UpdatedAt = summary.UpdatedAt
 	}
-	return snapshot.ProgressView, cloneCourseUnitProgress(snapshot.CourseUnits), true
+	return snapshot.ProgressView, snapshot.CourseUnits, true
 }
 
 func (h *ProgressHub) loadSummary(taskID string) (ProgressView, bool) {
@@ -537,21 +500,6 @@ func (h *ProgressHub) loadSummary(taskID string) (ProgressView, bool) {
 	return item, true
 }
 
-func cloneCourseUnitProgress(items map[string]courseUnitProgress) map[string]courseUnitProgress {
-	if len(items) == 0 {
-		return nil
-	}
-	cloned := make(map[string]courseUnitProgress, len(items))
-	for key, item := range items {
-		item.CompletedUnits = slices.Clone(item.CompletedUnits)
-		item.UnfinishedUnits = slices.Clone(item.UnfinishedUnits)
-		item.FailedUnits = maps.Clone(item.FailedUnits)
-		item.UnitResults = maps.Clone(item.UnitResults)
-		cloned[key] = item
-	}
-	return cloned
-}
-
 func (h *ProgressHub) ExpectCourses(taskID string, keys map[string]struct{}, names map[string]string) {
 	if h == nil || taskID == "" {
 		return
@@ -571,8 +519,7 @@ func (h *ProgressHub) ExpectCourses(taskID string, keys map[string]struct{}, nam
 		}
 		courses[key] = course
 	}
-	item := cloneTaskProgress(h.items[taskID])
-	snapshot := courses
+	item := h.items[taskID]
 	h.mu.Unlock()
-	h.persist(taskID, item, snapshot)
+	h.persist(taskID, item, courses)
 }

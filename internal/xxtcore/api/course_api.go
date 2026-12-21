@@ -7,8 +7,6 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
-
-	"github.com/yatori-dev/yatori-xxt/internal/xxtcore/utils"
 )
 
 const maxCourseListResponseBytes = 8 << 20
@@ -35,7 +33,7 @@ func (cache *Session) FetchCourseListContext(ctx context.Context, retry int, las
 	if err != nil {
 		return "", err
 	}
-	utils.CookiesAddNoRepetition(&cache.cookies, res.Cookies())
+	cookiesAddNoRepetition(&cache.cookies, res.Cookies())
 	defer res.Body.Close()
 	body, err := io.ReadAll(io.LimitReader(res.Body, maxCourseListResponseBytes+1))
 	if err != nil {

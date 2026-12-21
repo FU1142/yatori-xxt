@@ -7,7 +7,6 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"net/url"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -207,15 +206,6 @@ func TestNormalizeLoginErrorMapsTimeoutText(t *testing.T) {
 	if !errors.Is(err, ErrRemoteTimeout) {
 		t.Fatalf("normalizeLoginError = %v, want ErrRemoteTimeout", err)
 	}
-}
-
-func mustParseURL(t *testing.T, raw string) *url.URL {
-	t.Helper()
-	parsed, err := url.Parse(raw)
-	if err != nil {
-		t.Fatalf("parse url: %v", err)
-	}
-	return parsed
 }
 
 type loginServer struct {

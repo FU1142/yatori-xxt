@@ -2,10 +2,10 @@ package course
 
 import (
 	"context"
-	"github.com/yatori-dev/yatori-xxt/internal/config"
 	"sync"
 	"time"
 
+	"github.com/yatori-dev/yatori-xxt/internal/config"
 	"github.com/yatori-dev/yatori-xxt/internal/xxtcore/aggregation"
 )
 
@@ -16,13 +16,13 @@ type ContextCourseCatalogPuller func(context.Context, config.User) (CatalogResul
 type ContextDetailPuller func(context.Context, config.User, aggregation.Course) (*Detail, error)
 
 type Service struct {
-	catalogMu            sync.Mutex
-	catalog              courseCatalogCache
-	catalogTTL           time.Duration
-	detailMu             sync.Mutex
-	detailCache          courseDetailCache
-	detailTTL            time.Duration
-	generationMu         sync.Mutex
+	mu         sync.Mutex
+	catalog    courseCatalogCache
+	catalogTTL time.Duration
+
+	detailCache courseDetailCache
+	detailTTL   time.Duration
+
 	generations          map[string]uint64
 	warm                 bool
 	now                  func() time.Time
@@ -31,8 +31,8 @@ type Service struct {
 	contextPuller        ContextCoursePuller
 	contextCatalogPuller ContextCourseCatalogPuller
 	contextDetailer      ContextDetailPuller
-	chapterCardsMu       sync.Mutex
-	chapterCardsCache    chapterCardsCache
+
+	chapterCardsCache chapterCardsCache
 }
 
 func NewService(puller CoursePuller, detailer DetailPuller) *Service {

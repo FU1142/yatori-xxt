@@ -24,8 +24,6 @@ type TaskHandle struct {
 	cancel    context.CancelFunc
 	accountID string
 	courses   taskCourseSelection
-	ctx       context.Context
-	user      config.User
 }
 
 type Activity interface {
@@ -129,10 +127,6 @@ func (m *Manager) Progress() *ProgressHub {
 	return m.progress
 }
 
-func (m *Manager) ProgressSnapshot(taskID, status string) ProgressView {
-	return m.progress.Get(taskID, status)
-}
-
 func (m *Manager) ProgressSnapshotWithStored(taskID, status, stored string) ProgressView {
 	return m.progress.GetWithStored(taskID, status, stored)
 }
@@ -150,7 +144,7 @@ func (m *Manager) taskConfig(task model.TaskPO) (config.User, error) {
 		return user, errors.New("任务配置为空")
 	}
 	if err := json.Unmarshal([]byte(task.ConfigSnapshotJSON), &user); err != nil {
-		return user, err
+		return config.User{}, err
 	}
 	return user, nil
 }

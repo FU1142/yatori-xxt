@@ -3,9 +3,10 @@ package activity
 import (
 	"context"
 	"fmt"
-	coursepkg "github.com/yatori-dev/yatori-xxt/internal/course"
 	"strconv"
 	"strings"
+
+	coursepkg "github.com/yatori-dev/yatori-xxt/internal/course"
 
 	"github.com/yatori-dev/yatori-xxt/internal/xxtcore/aggregation"
 	xuexitongApi "github.com/yatori-dev/yatori-xxt/internal/xxtcore/api"
@@ -38,7 +39,7 @@ type unfinishedChapterPoint struct {
 
 func (activity *XXTActivity) defaultScanCourse(ctx context.Context, session *workerSession, course *aggregation.Course, completed map[string]struct{}, blocked []blockedNode) (scanResult, error) {
 	result := scanResult{unresolved: map[string]struct{}{}}
-	key := atoiOrZero(course.Key)
+	key := coursepkg.AtoiOrZero(course.Key)
 	chapterOutline, _, err := safePullCourseChapterContext(ctx, session.remoteSession, course.Cpi, key)
 	if err != nil {
 		if isEmptyChapterErr(err) {
@@ -58,8 +59,8 @@ func (activity *XXTActivity) defaultScanCourse(ctx context.Context, session *wor
 	for _, item := range chapterOutline.Knowledge {
 		nodes = append(nodes, item.ID)
 	}
-	courseID := atoiOrZero(course.CourseID)
-	userID := atoiOrZero(session.remoteSession.UserID)
+	courseID := coursepkg.AtoiOrZero(course.CourseID)
+	userID := coursepkg.AtoiOrZero(session.remoteSession.UserID)
 	chapterProgress, err := fetchChapterPointStatus(ctx, session.remoteSession, nodes, &chapterOutline, key, userID, course.Cpi, courseID)
 	if err != nil {
 		return result, fmt.Errorf("获取章节任务点状态失败: %w", err)
@@ -421,12 +422,4 @@ func isBlockedNodeErr(err error) bool {
 		return false
 	}
 	return strings.Contains(err.Error(), "章节未开放")
-}
-
-func atoiOrZero(value string) int {
-	number, err := strconv.Atoi(value)
-	if err != nil {
-		return 0
-	}
-	return number
 }

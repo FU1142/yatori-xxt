@@ -37,13 +37,13 @@ func taskPointFromIframe(node *html.Node, classID string, card aggregation.Card,
 		property = nested
 	}
 
-	jobID := firstNonEmpty(
+	jobID := aggregation.FirstNonEmpty(
 		documentString(data["_jobid"]),
 		documentString(data["jobid"]),
 		documentString(property["_jobid"]),
 		documentString(property["jobid"]),
 	)
-	objectID := firstNonEmpty(
+	objectID := aggregation.FirstNonEmpty(
 		documentString(property["objectid"]),
 		documentString(property["objectId"]),
 		documentString(data["objectid"]),
@@ -52,7 +52,7 @@ func taskPointFromIframe(node *html.Node, classID string, card aggregation.Card,
 	kind := taskPointKind(module)
 	externalID := jobID
 	if kind == "chapter_test" {
-		externalID = firstNonEmpty(
+		externalID = aggregation.FirstNonEmpty(
 			documentString(property["workid"]),
 			documentString(property["workId"]),
 			documentString(data["workid"]),
@@ -60,7 +60,7 @@ func taskPointFromIframe(node *html.Node, classID string, card aggregation.Card,
 			jobID,
 		)
 	}
-	title := firstNonEmpty(
+	title := aggregation.FirstNonEmpty(
 		documentString(property["name"]),
 		documentString(property["title"]),
 		documentString(property["filename"]),

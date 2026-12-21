@@ -70,11 +70,11 @@ func FetchIdentityFromCache(ctx context.Context, cache *xxtapi.Session) (*Identi
 	}
 	body, err := io.ReadAll(io.LimitReader(resp.Body, maxIdentityResponseBytes+1))
 	if err != nil {
-		logAuthProtocolFailure(ctx, "identity.read", req.URL.String(), resp.StatusCode, body, err)
+		logProtocolFailure("identity.read", req.URL.String(), resp.StatusCode, body, err)
 		return nil, err
 	}
 	if len(body) > maxIdentityResponseBytes {
-		logAuthProtocolFailure(ctx, "identity.response_size", req.URL.String(), resp.StatusCode, body, errors.New("学习通身份响应过大"))
+		logProtocolFailure("identity.response_size", req.URL.String(), resp.StatusCode, body, errors.New("学习通身份响应过大"))
 		return nil, errors.New("学习通身份响应过大")
 	}
 	var parsed struct {
@@ -91,16 +91,16 @@ func FetchIdentityFromCache(ctx context.Context, cache *xxtapi.Session) (*Identi
 	decoder := json.NewDecoder(bytes.NewReader(body))
 	decoder.UseNumber()
 	if err := decoder.Decode(&parsed); err != nil {
-		logAuthProtocolFailure(ctx, "identity.decode", req.URL.String(), resp.StatusCode, body, err)
+		logProtocolFailure("identity.decode", req.URL.String(), resp.StatusCode, body, err)
 		return nil, ErrRemoteBusy
 	}
 	var trailing any
 	if err := decoder.Decode(&trailing); !errors.Is(err, io.EOF) {
-		logAuthProtocolFailure(ctx, "identity.trailing_json", req.URL.String(), resp.StatusCode, body, err)
+		logProtocolFailure("identity.trailing_json", req.URL.String(), resp.StatusCode, body, err)
 		return nil, ErrRemoteBusy
 	}
 	if !truthyResult(parsed.Result) {
-		logAuthProtocolFailure(ctx, "identity.session", req.URL.String(), resp.StatusCode, body, ErrSessionExpired)
+		logProtocolFailure("identity.session", req.URL.String(), resp.StatusCode, body, ErrSessionExpired)
 		return nil, ErrSessionExpired
 	}
 	identity := &Identity{
@@ -112,7 +112,7 @@ func FetchIdentityFromCache(ctx context.Context, cache *xxtapi.Session) (*Identi
 		SchoolName:     strings.TrimSpace(parsed.Msg.SchoolName),
 	}
 	if identity.PlatformUserID == "" || identity.CanonicalAccount() == "" {
-		logAuthProtocolFailure(ctx, "identity.missing_fields", req.URL.String(), resp.StatusCode, body, ErrRemoteBusy)
+		logProtocolFailure("identity.missing_fields", req.URL.String(), resp.StatusCode, body, ErrRemoteBusy)
 		return nil, ErrRemoteBusy
 	}
 	mergeResponseCookies(cache, resp.Cookies())

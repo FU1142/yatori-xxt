@@ -2,6 +2,7 @@ package storage
 
 import (
 	"context"
+	"errors"
 	"github.com/yatori-dev/yatori-xxt/internal/model"
 	"gorm.io/gorm"
 	"path/filepath"
@@ -201,5 +202,30 @@ func TestSqliteInitSkipsObsoleteLegacyColumns(t *testing.T) {
 	}
 	if db.Migrator().HasColumn(&model.TaskPO{}, "quota_resume_at") {
 		t.Fatal("tasks.quota_resume_at should not exist")
+	}
+}
+
+func TestDatabaseLockReleasesOnClose(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "client.db")
+	first, err := AcquireDatabaseLock(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	other, err := AcquireDatabaseLock(path)
+	if other != nil {
+		other.Close()
+	}
+	if closeErr := first.Close(); closeErr != nil {
+		t.Fatal(closeErr)
+	}
+	if !errors.Is(err, ErrDatabaseInUse) {
+		t.Fatalf("second lock: %v", err)
+	}
+	next, err := AcquireDatabaseLock(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := next.Close(); err != nil {
+		t.Fatal(err)
 	}
 }

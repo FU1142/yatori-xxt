@@ -12,8 +12,6 @@ import (
 	"strconv"
 	"strings"
 	"time"
-
-	"github.com/yatori-dev/yatori-xxt/internal/xxtcore/utils"
 )
 
 var (
@@ -96,7 +94,7 @@ func (cache *Session) pullChapterWithProfile(ctx context.Context, cpi, key int, 
 	if len(payload.Data) == 0 || len(payload.Data[0].Course.Data) == 0 || len(payload.Data[0].Course.Data[0].Knowledge) == 0 {
 		return "", errors.New("课程章节响应缺少 knowledge")
 	}
-	utils.CookiesAddNoRepetition(&cache.cookies, res.Cookies())
+	cookiesAddNoRepetition(&cache.cookies, res.Cookies())
 	return string(body), nil
 }
 
@@ -152,7 +150,7 @@ func (cache *Session) FetchChapterCardMetadataContext(ctx context.Context, clazz
 		addCookies(req, cache.cookies)
 		res, err := cache.requestClient().Do(req)
 		if err != nil {
-			if waitErr := waitForRetry(ctx, time.Duration(retry*5)*time.Second); waitErr != nil {
+			if waitErr := WaitForRetry(ctx, time.Duration(retry*5)*time.Second); waitErr != nil {
 				return "", waitErr
 			}
 			retry, lastErr = retry-1, err
@@ -166,7 +164,7 @@ func (cache *Session) FetchChapterCardMetadataContext(ctx context.Context, clazz
 		if m := mArgRegex.FindStringSubmatch(string(body)); len(m) > 1 {
 			return m[1], nil
 		}
-		utils.CookiesAddNoRepetition(&cache.cookies, res.Cookies())
+		cookiesAddNoRepetition(&cache.cookies, res.Cookies())
 		return string(body), nil
 	}
 }

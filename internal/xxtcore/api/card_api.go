@@ -8,13 +8,12 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"net/http"
 	"net/url"
 	"strconv"
 	"strings"
 	"time"
-
-	"github.com/yatori-dev/yatori-xxt/internal/xxtcore/utils"
 )
 
 const maxVideoSubmitRetry = 8
@@ -55,7 +54,7 @@ func (cache *Session) doGetRetry(ctx context.Context, buildURL func() string, he
 		addCookies(req, cache.cookies)
 		res, err := cache.requestClient().Do(req)
 		if err != nil {
-			if waitErr := waitForRetry(ctx, time.Duration(retry*5)*time.Second); waitErr != nil {
+			if waitErr := WaitForRetry(ctx, time.Duration(retry*5)*time.Second); waitErr != nil {
 				return "", waitErr
 			}
 			retry, lastErr = retry-1, err
@@ -63,7 +62,7 @@ func (cache *Session) doGetRetry(ctx context.Context, buildURL func() string, he
 		}
 		if res.StatusCode != http.StatusOK {
 			res.Body.Close()
-			if waitErr := waitForRetry(ctx, time.Duration(retry*5)*time.Second); waitErr != nil {
+			if waitErr := WaitForRetry(ctx, time.Duration(retry*5)*time.Second); waitErr != nil {
 				return "", waitErr
 			}
 			retry, lastErr = retry-1, &RemoteError{Operation: op, StatusCode: res.StatusCode, ContentType: res.Header.Get("Content-Type")}
@@ -75,7 +74,7 @@ func (cache *Session) doGetRetry(ctx context.Context, buildURL func() string, he
 			return "", err
 		}
 		if mergeCookies {
-			utils.CookiesAddNoRepetition(&cache.cookies, res.Cookies())
+			cookiesAddNoRepetition(&cache.cookies, res.Cookies())
 		}
 		return string(body), nil
 	}
@@ -110,7 +109,7 @@ func (cache *Session) FetchChapterCardContext(ctx context.Context, classId, cour
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "https://mooc1-api.chaoxing.com/knowledge/cards?"+params.Encode(), nil)
 	if err != nil {
-		utils.Print(utils.INFO, err.Error())
+		log.Print(err.Error())
 		return "", err
 	}
 	addCookies(req, cache.cookies)
@@ -168,7 +167,7 @@ func (cache *Session) submitVideoProgress(ctx context.Context, p *VideoPoint, pl
 			retry = maxVideoSubmitRetry
 		}
 		if lastErr != nil {
-			if err := waitForRetry(ctx, 250*time.Millisecond); err != nil {
+			if err := WaitForRetry(ctx, 250*time.Millisecond); err != nil {
 				return "", err
 			}
 		}
@@ -207,12 +206,12 @@ func (cache *Session) submitVideoProgress(ctx context.Context, p *VideoPoint, pl
 		)
 		cookies := cache.cookies
 		if filter {
-			cookies = utils.CookiesFiltration([]string{"fid", "k8s", "route", "fanyamoocs", "_uid", "UID", "vc3", "uf", "cx_p_token", "p_auth_token", "xxtenc", "DSSTASH_LOG", "jrose", "thirdRegist", "videojs_id"}, cache.cookies)
+			cookies = cookiesFiltration([]string{"fid", "k8s", "route", "fanyamoocs", "_uid", "UID", "vc3", "uf", "cx_p_token", "p_auth_token", "xxtenc", "DSSTASH_LOG", "jrose", "thirdRegist", "videojs_id"}, cache.cookies)
 		}
 		addCookies(req, cookies)
 		res, err := cache.requestClient().Do(req)
 		if err != nil {
-			utils.Print(utils.DEBUG, err.Error())
+
 			retry, lastErr = retry-1, err
 			continue
 		}
@@ -227,7 +226,7 @@ func (cache *Session) submitVideoProgress(ctx context.Context, p *VideoPoint, pl
 			}
 			continue
 		}
-		utils.CookiesAddNoRepetition(&cache.cookies, res.Cookies())
+		cookiesAddNoRepetition(&cache.cookies, res.Cookies())
 		return string(body), nil
 	}
 }
@@ -271,7 +270,7 @@ func (cache *Session) readChapterWorkResponse(res *http.Response, endpoint, pref
 	if checkUnavailable && strings.Contains(response.Body, `<p class="blankTips">无效的权限,code=2</p>`) {
 		return response, fmt.Errorf("%w: %s", ErrChapterQuestionUnavailable, body)
 	}
-	utils.CookiesAddNoRepetition(&cache.cookies, res.Cookies())
+	cookiesAddNoRepetition(&cache.cookies, res.Cookies())
 	return response, nil
 }
 
@@ -309,7 +308,7 @@ func (cache *Session) WorkFetchQuestionResponseContext(ctx context.Context, p *W
 	addCookies(req, cache.cookies)
 	res, err := cache.requestClient().Do(req)
 	if err != nil {
-		if waitErr := waitForRetry(ctx, time.Duration(retry*5)*time.Second); waitErr != nil {
+		if waitErr := WaitForRetry(ctx, time.Duration(retry*5)*time.Second); waitErr != nil {
 			return ChapterWorkQuestionResponse{}, waitErr
 		}
 		return cache.WorkFetchQuestionResponseContext(ctx, p, retry-1, err)
@@ -432,7 +431,7 @@ func (cache *Session) SubmitReadProgressRequestContext(ctx context.Context, p *D
 }
 
 func moocDefaultHeaders(host string) map[string]string {
-	return map[string]string{"User-Agent": utils.DefaultUserAgent, "Accept": "*/*", "Host": host, "Connection": "keep-alive"}
+	return map[string]string{"User-Agent": defaultUserAgent, "Accept": "*/*", "Host": host, "Connection": "keep-alive"}
 }
 
 func (cache *Session) SubmitHyperlinkProgressRequestContext(ctx context.Context, p *HyperlinkPoint, retry int, lastErr error) (string, error) {

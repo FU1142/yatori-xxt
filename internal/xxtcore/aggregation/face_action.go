@@ -4,12 +4,12 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"log"
 	"net/http"
 	"strings"
 
 	"github.com/thedevsaddam/gojsonq"
 	"github.com/yatori-dev/yatori-xxt/internal/xxtcore/api"
-	"github.com/yatori-dev/yatori-xxt/internal/xxtcore/utils"
 )
 
 func VerifyFaceContext(ctx context.Context, cache *api.Session, courseId, classId, cpi, chapterId string) (string, error) {
@@ -108,22 +108,22 @@ func Reauthenticate(ctx context.Context, cache *api.Session) error {
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
-	utils.Print(utils.DEBUG, "触发验证码或者202，正在绕过...")
+
 	cache.SetCookies([]*http.Cookie{})
 	loginResult, err := cache.LoginContext(ctx, 5)
 	if err != nil {
 		return err
 	}
 	if gojsonq.New().JSONString(loginResult).Find("status") == nil {
-		if gojsonq.New().JSONString(loginResult).Find("msg2") != nil {
-			utils.Print(utils.INFO, gojsonq.New().JSONString(loginResult).Find("msg2").(string))
+		if msg, ok := gojsonq.New().JSONString(loginResult).Find("msg2").(string); ok {
+			log.Print(msg)
 		} else {
-			utils.Print(utils.INFO, loginResult)
+			log.Print("登录响应缺少状态和消息")
 		}
 	}
 	if _, err := cache.FetchCourseListContext(ctx, 5, nil); err != nil {
 		return err
 	}
-	utils.Print(utils.DEBUG, "重新登录后cookie值>>", fmt.Sprintf("%+v", cache.GetCookies()))
+
 	return nil
 }

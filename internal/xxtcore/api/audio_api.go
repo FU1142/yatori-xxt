@@ -23,7 +23,7 @@ func (cache *Session) SubmitAudioProgressRequestContext(ctx context.Context, p *
 		return "", lastErr
 	}
 	if lastErr != nil {
-		if err := waitForRetry(ctx, 250*time.Millisecond); err != nil {
+		if err := WaitForRetry(ctx, 250*time.Millisecond); err != nil {
 			return "", err
 		}
 	}

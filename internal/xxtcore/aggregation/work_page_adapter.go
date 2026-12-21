@@ -22,7 +22,7 @@ func shouldTryWorkPageAdapter(err error) bool {
 }
 
 func workPageTarget(work *Work) string {
-	return firstNonEmpty(work.Params["dotaskurl"], work.RawURL)
+	return FirstNonEmpty(work.Params["dotaskurl"], work.RawURL)
 }
 
 func enterWorkPageAdapterContext(ctx context.Context, cache *api.Session, work *Work) error {
@@ -86,8 +86,8 @@ func parseWorkPageAdapter(html, pageURL string, work *Work) error {
 		return errors.New("作业页面缺少总题数，不能按当前页题目数推测")
 	}
 	work.AnswerId = question.AnswerId
-	work.Cpi = firstNonEmpty(question.Cpi, page.Query().Get("cpi"), work.Cpi)
-	work.Enc = firstNonEmpty(question.Enc, page.Query().Get("enc"))
+	work.Cpi = FirstNonEmpty(question.Cpi, page.Query().Get("cpi"), work.Cpi)
+	work.Enc = FirstNonEmpty(question.Enc, page.Query().Get("enc"))
 	work.SaveURL = submitURL.String()
 	work.Referer = pageURL
 	work.QuestionURL = pageURL

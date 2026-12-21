@@ -15,7 +15,6 @@ import (
 	"github.com/PuerkitoBio/goquery"
 	"github.com/yatori-dev/yatori-xxt/internal/xxtcore/api"
 	"github.com/yatori-dev/yatori-xxt/internal/xxtcore/question"
-	"github.com/yatori-dev/yatori-xxt/internal/xxtcore/utils"
 )
 
 type ChapterNotOpened struct{}
@@ -60,16 +59,16 @@ func FetchChapterCardContext(ctx context.Context, cache *api.Session, classId, c
 	if err != nil {
 		var responseErr *api.CardResponseError
 		if errors.As(err, &responseErr) && responseErr.Kind == "触发验证码" {
-			utils.Print(utils.DEBUG, utils.RunFuncName(), "触发图片验证码，需要人工处理")
+
 			if err := passImageCaptcha(ctx, cache); err != nil {
 				return nil, "", fmt.Errorf("章节卡片验证码处理失败: %w", err)
 			}
 			cardHtml, err = cache.FetchChapterCardContext(ctx, classId, courseId, knowledgeId, cardIndex, cpi, 3, nil)
-			utils.Print(utils.DEBUG, utils.RunFuncName(), "绕过成功")
+
 		}
 	}
 	if err != nil && shouldRefreshChapterCardSession(err) {
-		utils.Print(utils.DEBUG, utils.RunFuncName(), "章节卡片请求疑似会话失效，重登后重试一次")
+
 		if authErr := Reauthenticate(ctx, cache); authErr != nil {
 			return nil, "", authErr
 		}

@@ -13,7 +13,6 @@ import (
 	"strings"
 
 	"github.com/PuerkitoBio/goquery"
-	"github.com/yatori-dev/yatori-xxt/internal/xxtcore/utils"
 )
 
 type FaceProfile struct {
@@ -92,7 +91,7 @@ func (cache *Session) faceRequestContext(ctx context.Context, client *http.Clien
 	if res.StatusCode < 200 || res.StatusCode >= 300 {
 		return "", fmt.Errorf("人脸接口 HTTP %d; 响应: %s", res.StatusCode, body)
 	}
-	utils.CookiesAddNoRepetition(&cache.cookies, res.Cookies())
+	cookiesAddNoRepetition(&cache.cookies, res.Cookies())
 	return string(body), nil
 }
 

@@ -4,8 +4,6 @@
 *.db-wal
 *.db.lock
 /assets/
-/internal/xxtcore/ocr/slider_testdata/
-/internal/xxtcore/ocr/testdata/
 /config.toml
 /log/
 /release/

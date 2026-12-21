@@ -4,12 +4,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
+	"strings"
+
+	coursepkg "github.com/yatori-dev/yatori-xxt/internal/course"
 	"github.com/yatori-dev/yatori-xxt/internal/xxt"
 	"github.com/yatori-dev/yatori-xxt/internal/xxtcore/aggregation"
 	xxtapi "github.com/yatori-dev/yatori-xxt/internal/xxtcore/api"
 	"github.com/yatori-dev/yatori-xxt/internal/xxtcore/question"
-	"slices"
-	"strings"
 )
 
 const maxEncReloginRetries = 2
@@ -70,7 +72,7 @@ func refreshWorkAfterEncError(ctx context.Context, session *workerSession, cours
 		if item.TaskRefId == "" || item.TaskRefId != work.TaskRefId || item.CourseId != work.CourseId || item.ClazzId != work.ClazzId {
 			continue
 		}
-		if remoteTaskWriteStatusConfirmed(item.Status) || !isRunnableWork(item) {
+		if remoteTaskWriteStatusConfirmed(item.Status) || !coursepkg.WorkRunnable(item) {
 			return unfinishedTaskError(errors.New("重登后作业状态已变化，已停止自动重放"))
 		}
 		if err := openWorkForEncRecovery(ctx, session.remoteSession, &item); err != nil {
@@ -97,7 +99,7 @@ func refreshExamAfterEncError(ctx context.Context, session *workerSession, cours
 		if item.TaskRefId == "" || item.TaskRefId != exam.TaskRefId || item.CourseId != exam.CourseId || item.ClazzId != exam.ClazzId {
 			continue
 		}
-		if remoteTaskWriteStatusConfirmed(item.Status) || !isRunnableExam(item) {
+		if remoteTaskWriteStatusConfirmed(item.Status) || !coursepkg.ExamRunnable(item) {
 			return unfinishedTaskError(errors.New("重登后考试状态已变化，已停止自动重放"))
 		}
 		if exam.Params != nil {
