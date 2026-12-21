@@ -1,9 +1,14 @@
 # yatori-xxt
 
-基于 [yatori-go-console v2.6.2-beta.14](https://github.com/yatori-dev/yatori-go-console/tree/v2.6.2-beta.14) 的下游分支 TUI 客户端，补充并增强了更多实用功能。提供持续稳定的维护，仅对超星学习通平台提供支持
+纯 Go 实现的学习通协议级刷课 TUI 客户端，无任何浏览器依赖
+
+内置反代学习通自家 AI 助手复用于题目作答
 
 ![Go 1.27.5](https://img.shields.io/badge/Go-1.27.5-blue.svg?logo=go&logoColor=white)
-![License](https://img.shields.io/badge/License-GPL--3.0-yellow.svg?logo=github&logoColor=white)
+![SQLite](https://img.shields.io/badge/SQLite-3-yellow.svg?logo=sqlite&logoColor=white)
+![License](https://img.shields.io/badge/License-GPL--3.0-green.svg?logo=github&logoColor=white)
+
+> 基于 [yatori-go-console v2.6.2-beta.14](https://github.com/yatori-dev/yatori-go-console/tree/v2.6.2-beta.14) 的下游分支
 
 ## 与上游的差异
 
@@ -22,17 +27,10 @@
 | 课程列表 | ❌ | ✅ |
 | 截止时间显示 | ❌ | ✅ |
 | 任务点进度 | ✅ | ✅ |
-| 内置题库 | ❌ | ✅ |
 
-## GPL-3.0 License
+## MCP
 
-您有权免费使用、修改和分发该软件。
-
-但若将程序或其衍生作品对外发布，则**必须同样以 [`GPL-3.0`](LICENSE) 许可开源，完整公开所有修改后的源代码，并保留原始版权声明与免责条款**，确保所有使用者都能平等地获得并回馈软件的自由，而不论其分发方式为何。
-
-## 本地 MCP
-
-程序通过标准输入和标准输出提供本地 MCP 服务。将 MCP 客户端的启动命令设置为可执行文件路径，并添加 `mcp` 参数。程序使用可执行文件所在目录中的 `yatori-local.db`，与 TUI 共用数据。
+### 配置示例
 
 ```json
 {
@@ -45,4 +43,56 @@
 }
 ```
 
-MCP 提供账号资料、课程进度、课程详情、待办任务、截止时间和任务状态等只读查询工具。账号列表会返回明文账号和密码。工具通过本地登录会话请求课程数据。MCP 运行时独占本地数据库，请先关闭 TUI。标准输出只用于 MCP 协议，诊断日志写入标准错误。
+### 工具列表
+
+| 工具 | 输入 | 行为 |
+| --- | --- | --- |
+| `list_accounts` |  | 列出所有账号 |
+| `list_courses` | `account_id` | 列出课程及进度 |
+| `get_summary` | `account_id` | 汇总课程数和任务点进度 |
+| `get_course_progress` | `account_id`、`course_key` | 查询单门课程进度 |
+| `get_course_detail` | `account_id`、`course_key` | 查询章节、作业和考试 |
+| `list_pending_tasks` | `account_id`，可选 `course_key` | 列出待办 |
+| `list_deadlines` | `account_id`，可选 `course_key` | 按截止时间列出作业和考试 |
+| `get_task_status` | `account_id`、`course_key`、`task_id` | 查询一项作业或考试 |
+| `add_account` | `username`、`password` | 向账号列表添加新账号 |
+| `delete_account` | `account_id` | 从账号列表删除一个账号 |
+| `run_batch` | `account_id`、`kind`、`course_keys`，可选 `item_ids`、`chapter_ids`、`save_only` | 执行学习任务 |
+
+
+### CLI 命令
+
+```text
+yatori-xxt help
+
+# 列出账号
+yatori-xxt account list
+# 新增账号
+yatori-xxt account add --username <账号> --password-stdin
+# 删除账号
+yatori-xxt account delete --id <账号 ID>
+
+# 列出课程
+yatori-xxt courses list --account <账号 ID>
+# 查询课程详情
+yatori-xxt courses detail --account <账号 ID> --course <课程 key>
+
+# 列出任务
+yatori-xxt tasks list --account <账号 ID> [--course <课程 key>] [--pending-only]
+# 列出截止时间
+yatori-xxt tasks deadlines --account <账号 ID> [--course <课程 key>]
+
+# 显示配置
+yatori-xxt config show
+# 设置配置参数
+yatori-xxt config set [配置参数]
+
+# 执行任务
+yatori-xxt run --account <账号 ID> --kind <类型> --course <课程 key> [--item <任务 ID>] [--chapter <章节 ID>] [--save-only]
+```
+
+## GPL-3.0 License
+
+您有权免费使用、修改和分发该软件。
+
+但若将程序或其衍生作品对外发布，则**必须同样以 [`GPL-3.0`](LICENSE) 许可开源，完整公开所有修改后的源代码，并保留原始版权声明与免责条款**，确保所有使用者都能平等地获得并回馈软件的自由，而不论其分发方式为何。

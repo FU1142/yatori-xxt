@@ -7,10 +7,12 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/yatori-dev/yatori-xxt/internal/account"
+	"github.com/yatori-dev/yatori-xxt/internal/activity"
+	"github.com/yatori-dev/yatori-xxt/internal/application"
+	"github.com/yatori-dev/yatori-xxt/internal/config"
 	"github.com/yatori-dev/yatori-xxt/internal/course"
 	"github.com/yatori-dev/yatori-xxt/internal/model"
 	"github.com/yatori-dev/yatori-xxt/internal/storage"
-	"github.com/yatori-dev/yatori-xxt/internal/xxt"
 	"github.com/yatori-dev/yatori-xxt/internal/xxtcore/aggregation"
 	"gorm.io/gorm"
 )
@@ -34,6 +36,9 @@ func newServer() *server {
 	register(s, "list_pending_tasks", "列出当前可做且未完成的作业和考试。省略 course_key 查询全部未结课课程。", listTasks(true))
 	register(s, "list_deadlines", "按截止时间列出作业和考试，未知时间排在最后。省略 course_key 查询全部未结课课程。", listTasks(false))
 	register(s, "get_task_status", "按课程和任务 id 查询单个作业或考试的状态。", status)
+	registerAdditive(s, "add_account", "用学习通账号和密码登录并保存账号。密码会以明文返回给本地 MCP 客户端。", addAccount)
+	registerWrite(s, "delete_account", "删除本地学习通账号和其会话数据。", deleteAccount)
+	registerWrite(s, "run_batch", "执行指定账号和课程的学习任务，默认直接提交作业或考试。将 save_only 设为 true 可只保存答案。", runBatch)
 	return s
 }
 
@@ -45,10 +50,23 @@ type source interface {
 type session struct {
 	db      *gorm.DB
 	courses source
+	app     *application.App
 }
 
 func register[I, O any](s *server, name, description string, fn func(context.Context, session, I) (O, error)) {
-	mcp.AddTool(s.Server, &mcp.Tool{Name: name, Description: description, Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true}}, func(ctx context.Context, _ *mcp.CallToolRequest, in I) (*mcp.CallToolResult, O, error) {
+	registerTool(s, name, description, true, false, fn)
+}
+
+func registerWrite[I, O any](s *server, name, description string, fn func(context.Context, session, I) (O, error)) {
+	registerTool(s, name, description, false, true, fn)
+}
+
+func registerAdditive[I, O any](s *server, name, description string, fn func(context.Context, session, I) (O, error)) {
+	registerTool(s, name, description, false, false, fn)
+}
+
+func registerTool[I, O any](s *server, name, description string, readOnly, destructive bool, fn func(context.Context, session, I) (O, error)) {
+	mcp.AddTool(s.Server, &mcp.Tool{Name: name, Description: description, Annotations: &mcp.ToolAnnotations{ReadOnlyHint: readOnly, DestructiveHint: &destructive}}, func(ctx context.Context, _ *mcp.CallToolRequest, in I) (*mcp.CallToolResult, O, error) {
 		var out O
 		select {
 		case s.busy <- struct{}{}:
@@ -58,13 +76,94 @@ func register[I, O any](s *server, name, description string, fn func(context.Con
 		}
 		err := storage.WithLocal(os.Stderr, func(db *gorm.DB) error {
 			db = db.WithContext(ctx)
-			provider := xxt.NewProvider(account.NewService(db))
-			var err error
-			out, err = fn(ctx, session{db, course.NewService(provider)}, in)
-			return err
+			app, err := application.New(db)
+			if err != nil {
+				return err
+			}
+			value, callErr := fn(ctx, session{db: db, courses: app.Courses(), app: app}, in)
+			out = value
+			return callErr
 		})
 		return nil, out, err
 	})
+}
+
+type runBatchInput struct {
+	AccountID  string   `json:"account_id"`
+	Kind       string   `json:"kind"`
+	CourseKeys []string `json:"course_keys"`
+	ItemIDs    []string `json:"item_ids,omitempty"`
+	ChapterIDs []int    `json:"chapter_ids,omitempty"`
+	SaveOnly   bool     `json:"save_only,omitempty"`
+}
+
+type addAccountInput struct {
+	Username string `json:"username"`
+	Password string `json:"password"`
+}
+
+type savedAccount struct {
+	ID      string `json:"id"`
+	Account string `json:"account"`
+	Name    string `json:"name"`
+	School  string `json:"school"`
+}
+
+func addAccount(ctx context.Context, s session, in addAccountInput) (savedAccount, error) {
+	account, err := s.app.AddAccount(ctx, in.Username, in.Password)
+	if err != nil {
+		return savedAccount{}, err
+	}
+	return savedAccount{ID: account.ID, Account: account.Account, Name: account.Name, School: account.SchoolName}, nil
+}
+
+type deleteAccountInput struct {
+	AccountID string `json:"account_id"`
+}
+
+func deleteAccount(_ context.Context, s session, in deleteAccountInput) (map[string]string, error) {
+	if err := s.app.DeleteAccount(in.AccountID); err != nil {
+		return nil, err
+	}
+	return map[string]string{"deleted": in.AccountID}, nil
+}
+
+type runBatchResult struct {
+	CompletedCourses int      `json:"completed_courses"`
+	FailedCourses    int      `json:"failed_courses"`
+	CompletedUnits   int      `json:"completed_units"`
+	FailedUnits      int      `json:"failed_units"`
+	Failures         []string `json:"failures,omitempty"`
+}
+
+func runBatch(ctx context.Context, s session, in runBatchInput) (runBatchResult, error) {
+	if in.AccountID == "" || len(in.CourseKeys) == 0 {
+		return runBatchResult{}, errors.New("account_id 和至少一个 course_keys 为必填项")
+	}
+	if in.Kind != config.TaskKindTaskPoints && in.Kind != config.TaskKindWorks && in.Kind != config.TaskKindExams {
+		return runBatchResult{}, errors.New("kind 必须是 task_points、works 或 exams")
+	}
+	batch := config.Batch{AccountID: in.AccountID, Kind: in.Kind, Courses: in.CourseKeys}
+	if len(in.ItemIDs) > 0 {
+		if len(in.CourseKeys) != 1 {
+			return runBatchResult{}, errors.New("使用 item_ids 时只能指定一个 course_key")
+		}
+		batch.Target = &config.TaskTarget{ClassID: in.CourseKeys[0], ItemIDs: in.ItemIDs, ChapterIDs: in.ChapterIDs}
+	} else if len(in.ChapterIDs) > 0 {
+		return runBatchResult{}, errors.New("使用 chapter_ids 时必须同时提供 item_ids")
+	}
+	if !in.SaveOnly {
+		batch.EnableDirectSubmission()
+	}
+	summary := s.app.Run(ctx, batch, func(line string) { _, _ = os.Stderr.WriteString(line + "\n") }, func(activity.ProgressUpdate) {})
+	result := runBatchResult{CompletedCourses: summary.CompletedCourses, FailedCourses: summary.FailedCourses, CompletedUnits: summary.CompletedUnits, FailedUnits: summary.FailedUnits, Failures: summary.Failures}
+	if summary.Err != nil {
+		return result, summary.Err
+	}
+	if len(summary.Failures) > 0 || summary.FailedCourses > 0 || summary.FailedUnits > 0 {
+		return result, errors.New("任务执行出现部分失败，请检查返回的失败摘要")
+	}
+	return result, nil
 }
 
 type identity struct {

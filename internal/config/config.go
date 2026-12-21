@@ -27,6 +27,15 @@ type Batch struct {
 	WorkAutoSubmitBeforeDeadlineMinutes int
 }
 
+func (custom *Batch) EnableDirectSubmission() {
+	switch custom.Kind {
+	case TaskKindWorks:
+		custom.WorkAutoSubmit = 1
+	case TaskKindExams:
+		custom.ExamAutoSubmit = 1
+	}
+}
+
 func (custom Batch) ValidateSubmitStrategies() error {
 	if custom.WorkAutoSubmit != 0 && custom.WorkAutoSubmit != 1 {
 		return errors.New("workAutoSubmit 必须是 0（仅保存）或 1（直接提交）")
