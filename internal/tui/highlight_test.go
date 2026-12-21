@@ -36,6 +36,10 @@ func TestCompactQRRenderSize(t *testing.T) {
 	s := testClient(t, filepath.Join(t.TempDir(), "qr.db"))
 	m := newAppModel(t.Context(), s)
 	m.width, m.height = 120, 30
+	m.cancelQR()
+	if strings.Contains(m.renderLoginCard(), "二维码暂不可用") {
+		t.Fatal("canceled QR rendered as unavailable")
+	}
 	m.qrLoading = true
 	loadingCard := m.renderLoginCard()
 	loadingLines := strings.Split(loadingCard, "\n")

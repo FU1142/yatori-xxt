@@ -165,6 +165,9 @@ func (q *QRLogin) initialize(ctx context.Context) error {
 func (q *QRLogin) do(req *http.Request) ([]byte, error) {
 	resp, err := q.client.Do(req)
 	if err != nil {
+		if errors.Is(err, context.Canceled) {
+			return nil, context.Canceled
+		}
 		logUpstreamFailure(req.Context(), req, nil, nil, nil, err)
 		if normalized := normalizeLoginError(err); errors.Is(normalized, ErrRemoteTimeout) {
 			return nil, ErrRemoteTimeout
@@ -197,6 +200,9 @@ func (q *QRLogin) do(req *http.Request) ([]byte, error) {
 	}
 	body, err := io.ReadAll(io.LimitReader(resp.Body, maxQRResponseBytes+1))
 	if err != nil {
+		if errors.Is(err, context.Canceled) {
+			return nil, context.Canceled
+		}
 		logProtocolFailure("qr.read", req.URL.String(), resp.StatusCode, body, err)
 		return nil, err
 	}

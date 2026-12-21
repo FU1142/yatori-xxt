@@ -376,7 +376,7 @@ func (m *appModel) renderLoginCard() string {
 	if m.width < qrW+w+9 || m.contentHeight() < qrH+2 {
 		return stylePanelFocused.Render(form)
 	}
-	qr := styleMuted.Render("二维码暂不可用")
+	var qr string
 	if m.qrLoading {
 		qr = renderLoading(m.spinner, "正在获取二维码", qrW)
 	} else if m.qrASCII != "" {
@@ -472,6 +472,9 @@ func (m *appModel) startQRLoginCmd() tea.Cmd {
 func (m *appModel) pollQRCmd(gen int, qr *xxt.QRLogin) tea.Cmd {
 	parent := m.qrCtx
 	return tea.Tick(time.Second, func(time.Time) tea.Msg {
+		if parent.Err() == context.Canceled {
+			return nil
+		}
 		if qr == nil {
 			return qrPollMsg{gen: gen, err: errors.New("扫码会话已关闭")}
 		}

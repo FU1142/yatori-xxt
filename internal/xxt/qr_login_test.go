@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
+	"log"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -11,6 +13,27 @@ import (
 	"testing"
 	"time"
 )
+
+func TestQRLoginCanceledPoll(t *testing.T) {
+	var logs strings.Builder
+	defer log.SetOutput(log.Writer())
+	log.SetOutput(&logs)
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if _, err := io.Copy(io.Discard, r.Body); err != nil {
+			t.Error(err)
+		}
+		cancel()
+		<-r.Context().Done()
+	}))
+	defer server.Close()
+	restoreQREndpoints(t, server.URL)
+	q := &QRLogin{client: server.Client(), uuid: "test", enc: "test"}
+	if _, err := q.Poll(ctx); !errors.Is(err, context.Canceled) || logs.Len() != 0 {
+		t.Fatalf("canceled poll: err=%v logs=%s", err, logs.String())
+	}
+}
 
 func TestQRLoginProtocolAndStatusMapping(t *testing.T) {
 	var statusBody atomic.Value
