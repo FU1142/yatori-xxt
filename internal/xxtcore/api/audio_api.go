@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"os"
 	"strconv"
 	"time"
 )
@@ -53,7 +54,7 @@ func (cache *Session) SubmitAudioProgressRequestContext(ctx context.Context, p *
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, urlStr, nil)
 
 	if err != nil {
-		fmt.Println(err)
+		fmt.Fprintln(os.Stderr, err)
 		return "", err
 	}
 	req.Header.Add("User-Agent", GetUA("mobile"))
