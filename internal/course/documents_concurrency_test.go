@@ -43,7 +43,7 @@ func TestConcurrentDocumentScanBoundsWorkersAndReusesSessions(t *testing.T) {
 	chapters, nodes := documentScanChapters(20)
 	done := make(chan error, 1)
 	go func() {
-		_, _, _, err, _ := collectXXTDocumentsConcurrent(ctx, func(context.Context) (*xuexitongApi.Session, error) {
+		_, err, _ := collectXXTDocumentsConcurrent(ctx, func(context.Context) (*xuexitongApi.Session, error) {
 			acquisitions.Add(1)
 			return &xuexitongApi.Session{}, nil
 		}, &aggregation.Course{}, chapters, nodes, 2)
@@ -94,7 +94,7 @@ func TestChapterCardScanDoesNotRetryPermanentFailures(t *testing.T) {
 				return nil, failure
 			}
 			chapters, nodes := documentScanChapters(1)
-			_, _, _, err, incomplete := collectXXTDocumentsConcurrent(context.Background(), func(context.Context) (*xuexitongApi.Session, error) {
+			_, err, incomplete := collectXXTDocumentsConcurrent(context.Background(), func(context.Context) (*xuexitongApi.Session, error) {
 				return &xuexitongApi.Session{}, nil
 			}, &aggregation.Course{}, chapters, nodes, 1)
 			if !errors.Is(err, failure) || !incomplete || calls.Load() != 1 {
@@ -104,7 +104,7 @@ func TestChapterCardScanDoesNotRetryPermanentFailures(t *testing.T) {
 	}
 }
 
-func TestSuccessfulChaptersSurvivePartialDetailFailure(t *testing.T) {
+func TestIncompleteDocumentScanNotCached(t *testing.T) {
 	original := chapterFetchCardsForDocuments
 	t.Cleanup(func() { chapterFetchCardsForDocuments = original })
 	var first, second atomic.Int32
@@ -127,20 +127,18 @@ func TestSuccessfulChaptersSurvivePartialDetailFailure(t *testing.T) {
 				{ID: 20, Label: "1.2", Name: "第二章"},
 			}},
 		}
-		_, points, _, scanErr, incomplete := collectXXTDocumentsConcurrent(ctx, func(context.Context) (*xuexitongApi.Session, error) {
+		_, scanErr, incomplete := collectXXTDocumentsConcurrent(ctx, func(context.Context) (*xuexitongApi.Session, error) {
 			return &xuexitongApi.Session{}, nil
 		}, &selected, detail.Chapters, []int{10, 20}, 100)
-		detail.TaskPoints = points
-		detail.TaskPointsIncomplete = incomplete
 		detail.Incomplete = incomplete || scanErr != nil
 		return detail, nil
 	}
 	partial, err := service.Detail(context.Background(), user, selected)
-	if err != nil || !partial.Incomplete || len(partial.TaskPoints) != 1 {
+	if err != nil || !partial.Incomplete {
 		t.Fatalf("first detail = %+v, err = %v", partial, err)
 	}
 	complete, err := service.Detail(context.Background(), user, selected)
-	if err != nil || complete.Incomplete || len(complete.TaskPoints) != 2 || first.Load() != 2 || second.Load() != 2 {
+	if err != nil || complete.Incomplete || first.Load() != 2 || second.Load() != 2 {
 		t.Fatalf("second detail = %+v, err = %v, calls = %d/%d", complete, err, first.Load(), second.Load())
 	}
 }

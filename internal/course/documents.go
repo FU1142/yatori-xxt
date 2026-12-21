@@ -27,9 +27,9 @@ const (
 var chapterFetchCardsForDocuments = fetchChapterCardsContext
 var chapterCardRetryDelay = 250 * time.Millisecond
 
-func collectXXTDocumentsConcurrent(ctx context.Context, acquire func(context.Context) (*xuexitongApi.Session, error), course *aggregation.Course, chapters aggregation.ChapterList, nodes []int, courseID int) ([]Document, []TaskPoint, int, error, bool) {
+func collectXXTDocumentsConcurrent(ctx context.Context, acquire func(context.Context) (*xuexitongApi.Session, error), course *aggregation.Course, chapters aggregation.ChapterList, nodes []int, courseID int) ([]Document, error, bool) {
 	if course == nil || len(chapters.Knowledge) == 0 || len(nodes) == 0 {
-		return []Document{}, []TaskPoint{}, 0, nil, false
+		return []Document{}, nil, false
 	}
 	type chapterResult struct {
 		index int
@@ -66,9 +66,7 @@ func collectXXTDocumentsConcurrent(ctx context.Context, acquire func(context.Con
 	close(results)
 
 	documents := make([]Document, 0)
-	taskPoints := make([]TaskPoint, 0)
 	seen := map[string]struct{}{}
-	readTaskPoints := map[string]struct{}{}
 	var firstErr error
 	incomplete := false
 	chapterResults := make([]chapterResult, len(nodes))
@@ -87,13 +85,11 @@ func collectXXTDocumentsConcurrent(ctx context.Context, acquire func(context.Con
 			continue
 		}
 		chapter := chapters.Knowledge[result.index]
-		for cardIndex, card := range result.cards {
+		for _, card := range result.cards {
 			root := parseCardDescription(card.Description)
 			if root == nil {
 				continue
 			}
-			collectReadTaskPointKeysFromRoot(card, cardIndex, root, readTaskPoints)
-			taskPoints = append(taskPoints, taskPointsFromCardRoot(root, course.Key, card, chapter, cardIndex)...)
 			for _, doc := range documentsFromCardRoot(root, chapter) {
 				if doc.ObjectID == "" {
 					continue
@@ -107,9 +103,9 @@ func collectXXTDocumentsConcurrent(ctx context.Context, acquire func(context.Con
 		}
 	}
 	if firstErr != nil && len(documents) == 0 {
-		return documents, taskPoints, len(readTaskPoints), firstErr, incomplete
+		return documents, firstErr, incomplete
 	}
-	return documents, taskPoints, len(readTaskPoints), nil, incomplete
+	return documents, nil, incomplete
 }
 
 func fetchChapterCardsWithRetry(ctx context.Context, acquire func(context.Context) (*xuexitongApi.Session, error), cache **xuexitongApi.Session, nodes []int, index int, courseID int) ([]aggregation.Card, error) {
@@ -161,31 +157,6 @@ func retryableChapterCardsError(err error) bool {
 	}
 	var networkErr net.Error
 	return errors.As(err, &networkErr) || errors.Is(err, io.ErrUnexpectedEOF) || errors.Is(err, io.EOF) || errors.Is(err, xxt.ErrRemoteBusy)
-}
-
-func collectReadTaskPointKeysFromRoot(card aggregation.Card, cardIndex int, root *html.Node, keys map[string]struct{}) {
-	iframeIndex := 0
-	var walk func(*html.Node)
-	walk = func(node *html.Node) {
-		if node.Type == html.ElementNode && node.Data == "iframe" {
-			currentIndex := iframeIndex
-			iframeIndex++
-			if strings.EqualFold(attrValue(node, "module"), "insertreadV2") {
-				var data map[string]any
-				_ = json.Unmarshal([]byte(attrValue(node, "data")), &data)
-				jobID := aggregation.FirstNonEmpty(documentString(data["_jobid"]), documentString(data["jobid"]))
-				if jobID != "" {
-					keys[strings.Join([]string{strconv.Itoa(card.KnowledgeID), strconv.Itoa(cardIndex), jobID}, ":")] = struct{}{}
-				} else {
-					keys[strings.Join([]string{strconv.Itoa(card.KnowledgeID), strconv.Itoa(cardIndex), strconv.Itoa(currentIndex)}, ":")] = struct{}{}
-				}
-			}
-		}
-		for child := node.FirstChild; child != nil; child = child.NextSibling {
-			walk(child)
-		}
-	}
-	walk(root)
 }
 
 func parseCardDescription(description string) *html.Node {

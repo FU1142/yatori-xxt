@@ -58,15 +58,6 @@ func ExamRunnable(exam aggregation.Exam) bool {
 	return exam.CanRedo || ExamStatusRunnable(exam.Status)
 }
 
-func TaskPointRunnable(point TaskPoint) bool {
-	switch point.Kind {
-	case "video", "audio", "chapter_test", "document", "reading", "hyperlink", "live", "microcourse":
-		return point.IsTaskPoint && (point.Completed == nil || !*point.Completed)
-	default:
-		return false
-	}
-}
-
 func Normalize(value string) string {
 	return strings.TrimSpace(strings.ToLower(value))
 }

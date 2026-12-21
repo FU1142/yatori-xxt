@@ -53,7 +53,7 @@ func TestCatalogAndDetailRefreshByAccount(t *testing.T) {
 }
 
 func TestIncompleteDetailNotCached(t *testing.T) {
-	for _, partial := range []*Detail{{Incomplete: true}, {TaskPointsIncomplete: true}, {Course: aggregation.Course{JobCount: 1}}} {
+	for _, partial := range []*Detail{{Incomplete: true}} {
 		s := NewService(nil)
 		calls := 0
 		s.detail = func(context.Context, string, aggregation.Course) (*Detail, error) {
@@ -61,7 +61,7 @@ func TestIncompleteDetailNotCached(t *testing.T) {
 			if calls == 1 {
 				return partial, nil
 			}
-			return &Detail{TaskPoints: []TaskPoint{{ID: "point"}}}, nil
+			return &Detail{}, nil
 		}
 		for range 3 {
 			if _, err := s.Detail(t.Context(), "a", aggregation.Course{Key: "class"}); err != nil {

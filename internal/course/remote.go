@@ -87,16 +87,8 @@ func pullDetailForCourseWith(ctx context.Context, selected aggregation.Course, a
 			nodes = append(nodes, item.ID)
 		}
 		incomplete := false
-		partialReasons := make([]string, 0, 4)
-		if len(nodes) > 0 {
-			if _, pointErr := FetchChapterPointStatus(callCtx, cache, nodes, &chapters, clazzID, AtoiOrZero(cache.UserID), selected.Cpi, courseID); pointErr != nil {
-				incomplete = true
-				partialReasons = append(partialReasons, "chapter_status_error")
-
-			}
-		}
-
-		documents, taskPoints, _, documentErr, documentIncomplete := collectXXTDocumentsConcurrent(callCtx, acquire, &selected, chapters, nodes, courseID)
+		partialReasons := make([]string, 0, 3)
+		documents, documentErr, documentIncomplete := collectXXTDocumentsConcurrent(callCtx, acquire, &selected, chapters, nodes, courseID)
 		incomplete = incomplete || documentIncomplete || documentErr != nil
 		if documentErr != nil {
 			partialReasons = append(partialReasons, "documents_error")
@@ -112,16 +104,13 @@ func pullDetailForCourseWith(ctx context.Context, selected aggregation.Course, a
 		}
 
 		detail = &Detail{
-			Course:     selected,
-			Chapters:   chapters,
-			Works:      works,
-			Exams:      exams,
-			Documents:  documents,
-			TaskPoints: taskPoints,
-
-			TaskPointsIncomplete: documentIncomplete,
-			Incomplete:           incomplete,
-			PartialReasons:       partialReasons,
+			Course:         selected,
+			Chapters:       chapters,
+			Works:          works,
+			Exams:          exams,
+			Documents:      documents,
+			Incomplete:     incomplete,
+			PartialReasons: partialReasons,
 		}
 		return nil
 	})

@@ -89,13 +89,7 @@ func (f *sampleCatalog) Catalog(context.Context, string) (course.CatalogResult, 
 }
 
 func (f *sampleCatalog) Detail(_ context.Context, _ string, c aggregation.Course) (*course.Detail, error) {
-	done := true
 	return &course.Detail{Course: c, Chapters: aggregation.ChapterList{Knowledge: []aggregation.KnowledgeItem{{ID: 1, Name: "第一章", PointTotal: 3, PointFinished: 1}, {ID: 2, Name: "第二章"}}},
-		TaskPoints: []course.TaskPoint{
-			{ChapterID: 1, ID: "test", Kind: "chapter_test", Title: "极限", IsTaskPoint: true},
-			{ChapterID: 1, ID: "doc", Kind: "document", Title: "讲义", IsTaskPoint: true},
-			{ChapterID: 1, ID: "done", Kind: "video", Title: "已看", IsTaskPoint: true, Completed: &done},
-			{ChapterID: 2, ID: "other", Kind: "video", Title: "第二讲", IsTaskPoint: true}},
 		Works:     []aggregation.Work{{Name: "作业一", Status: "待做"}, {Name: "作业二", Status: "已交"}},
 		Exams:     []aggregation.Exam{{Name: "期中", Status: "待做"}},
 		Documents: []course.Document{{Name: "课程资料"}},

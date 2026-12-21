@@ -96,7 +96,7 @@ func (s *Service) Detail(ctx context.Context, user string, selected aggregation.
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		if result.Incomplete || result.TaskPointsIncomplete || result.Course.JobCount > 0 && len(result.TaskPoints) == 0 {
+		if result.Incomplete {
 			return result, nil
 		}
 		s.mu.Lock()
@@ -115,7 +115,6 @@ func (s *Service) Detail(ctx context.Context, user string, selected aggregation.
 		cloned.Exams[i].Params = maps.Clone(detail.Exams[i].Params)
 	}
 	cloned.Documents = slices.Clone(detail.Documents)
-	cloned.TaskPoints = slices.Clone(detail.TaskPoints)
 	cloned.PartialReasons = slices.Clone(detail.PartialReasons)
 	return &cloned, nil
 }

@@ -15,31 +15,14 @@ type Document struct {
 	ObjectID     string
 }
 
-type TaskPoint struct {
-	ID           string
-	Kind         string
-	Module       string
-	Title        string
-	ChapterID    int
-	ChapterLabel string
-	ChapterName  string
-	CardIndex    int
-	IframeIndex  int
-	IsTaskPoint  bool
-	Completed    *bool
-}
-
 type Detail struct {
-	Course     aggregation.Course
-	Chapters   aggregation.ChapterList
-	Works      []aggregation.Work
-	Exams      []aggregation.Exam
-	Documents  []Document
-	TaskPoints []TaskPoint
-
-	TaskPointsIncomplete bool
-	Incomplete           bool
-	PartialReasons       []string
+	Course         aggregation.Course
+	Chapters       aggregation.ChapterList
+	Works          []aggregation.Work
+	Exams          []aggregation.Exam
+	Documents      []Document
+	Incomplete     bool
+	PartialReasons []string
 }
 
 type CatalogResult struct {

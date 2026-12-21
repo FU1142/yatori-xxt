@@ -9,10 +9,6 @@ import (
 func ValidateTaskTarget(detail *Detail, kind string, target config.TaskTarget) error {
 	available := make(map[string]bool)
 	switch kind {
-	case config.TaskKindTaskPoints:
-		for _, point := range detail.TaskPoints {
-			available[point.ID] = TaskPointRunnable(point)
-		}
 	case config.TaskKindWorks:
 		for _, work := range detail.Works {
 			available[WorkID(target.ClassID, work)] = WorkRunnable(work)
@@ -25,9 +21,6 @@ func ValidateTaskTarget(detail *Detail, kind string, target config.TaskTarget) e
 	for _, itemID := range target.ItemIDs {
 		runnable, exists := available[itemID]
 		if !exists {
-			if kind == config.TaskKindTaskPoints && detail.TaskPointsIncomplete {
-				return fmt.Errorf("课程 %s 的任务项目列表不完整，请稍后重试", target.ClassID)
-			}
 			return fmt.Errorf("任务项目不存在或已失效: %s", itemID)
 		}
 		if !runnable {
