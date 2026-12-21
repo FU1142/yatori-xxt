@@ -228,8 +228,14 @@ func (m *appModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.MouseMsg:
 		switch v.Button {
 		case tea.MouseButtonWheelUp:
+			if m.batch == nil {
+				return m, nil
+			}
 			msg = tea.KeyMsg{Type: tea.KeyUp}
 		case tea.MouseButtonWheelDown:
+			if m.batch == nil {
+				return m, nil
+			}
 			msg = tea.KeyMsg{Type: tea.KeyDown}
 		default:
 			return m, nil

@@ -250,9 +250,10 @@ func TestCourseNavigationAndStaleRequests(t *testing.T) {
 		t.Fatal("click moved focus")
 	}
 	m.Update(tea.MouseMsg{Button: tea.MouseButtonWheelDown})
-	if m.cursor != 1 || m.detail != nil {
+	if m.cursor != 0 || m.detail == nil {
 		t.Fatal(m.View())
 	}
+	m.Update(keyMsg("down"))
 	m.Update(detailMsg{gen: old, data: &course.Detail{Course: m.visible[0]}})
 	if m.detail != nil {
 		t.Fatal("stale detail displayed")
@@ -281,8 +282,6 @@ func TestTargetSelection(t *testing.T) {
 		ids      []string
 		chapters []int
 	}{
-		{"chapter", nil, config.TaskKindTaskPoints, []string{"doc", "test"}, []int{1}},
-		{"point", []string{"down"}, config.TaskKindTaskPoints, []string{"test"}, []int{1}},
 		{"work", []string{"tab"}, config.TaskKindWorks, []string{course.WorkID("a", aggregation.Work{Name: "作业一"})}, nil},
 		{"exam", []string{"tab", "tab"}, config.TaskKindExams, []string{course.ExamID("a", aggregation.Exam{Name: "期中"})}, nil},
 	} {
@@ -310,6 +309,22 @@ func TestTargetSelection(t *testing.T) {
 				t.Fatal(m.View())
 			}
 		})
+	}
+}
+
+func TestChapterTabShowsCourseTaskCountOnly(t *testing.T) {
+	m := sampleModel(t)
+	view := m.View()
+	if !strings.Contains(view, "3/6 50%") || strings.Contains(view, "极限") || strings.Contains(view, "讲义") || strings.Contains(view, "第二讲") {
+		t.Fatal(view)
+	}
+	press(m, "enter")
+	if len(m.rows) != 1 || len(m.rows[0].ids) != 0 || m.rows[0].title != "任务点完成  3/6" {
+		t.Fatalf("chapter rows = %#v", m.rows)
+	}
+	m.openStart()
+	if m.modal == modalStart {
+		t.Fatal("chapter task point selection should not open a targeted run")
 	}
 }
 

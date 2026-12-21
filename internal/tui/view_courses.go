@@ -235,15 +235,12 @@ func (m *appModel) updateCourses(msg tea.KeyMsg) tea.Cmd {
 
 type contentRow struct {
 	title     string
-	kind      string
 	status    string
 	stat      string
 	isChapter bool
 	completed bool
 	ids       []string
 }
-
-var pointNames = map[string]string{"video": "视频", "audio": "音频", "chapter_test": "章节测试", "document": "文档", "reading": "阅读", "hyperlink": "链接", "live": "直播", "microcourse": "微课"}
 
 func contentRows(d *course.Detail, section int) []contentRow {
 	var rows []contentRow
@@ -255,43 +252,12 @@ func contentRows(d *course.Detail, section int) []contentRow {
 	}
 	switch section {
 	case 0:
-		byChapter := map[int][]course.TaskPoint{}
-		for _, p := range d.TaskPoints {
-			byChapter[p.ChapterID] = append(byChapter[p.ChapterID], p)
-		}
-		points := func(ps []course.TaskPoint) {
-			for _, p := range ps {
-				kind := pointNames[p.Kind]
-				if kind == "" {
-					kind = p.Module
-				}
-				done := p.Completed != nil && *p.Completed
-				add(contentRow{title: p.Title, kind: kind, completed: done}, p.ID, course.TaskPointRunnable(p))
-			}
-		}
-		for _, ch := range d.Chapters.Knowledge {
-			ps := byChapter[ch.ID]
-			chapter := contentRow{
-				title:     strings.TrimSpace(ch.Label + " " + ch.Name),
-				stat:      fmt.Sprintf("%d/%d", ch.PointFinished, ch.PointTotal),
-				isChapter: true,
-				completed: ch.PointTotal > 0 && ch.PointFinished >= ch.PointTotal,
-			}
-			for _, p := range ps {
-				if p.ID != "" && course.TaskPointRunnable(p) {
-					chapter.ids = append(chapter.ids, p.ID)
-				}
-			}
-			rows = append(rows, chapter)
-			points(ps)
-			delete(byChapter, ch.ID)
-		}
-		for _, p := range d.TaskPoints {
-			if ps, ok := byChapter[p.ChapterID]; ok {
-				points(ps)
-				delete(byChapter, p.ChapterID)
-			}
-		}
+		rows = append(rows, contentRow{
+			title:     fmt.Sprintf("任务点完成  %d/%d", d.Course.JobFinishCount, d.Course.JobCount),
+			stat:      formatPercent(d.Course.JobFinishCount, d.Course.JobCount),
+			isChapter: true,
+			completed: d.Course.JobCount > 0 && d.Course.JobFinishCount >= d.Course.JobCount,
+		})
 	case 1:
 		for _, w := range d.Works {
 			add(contentRow{title: w.Name, status: w.Status}, course.WorkID(d.Course.Key, w), course.WorkRunnable(w))
@@ -359,8 +325,8 @@ func (m *appModel) openStart() {
 	}
 	current := m.visible[m.cursor]
 	if m.focused {
-		if len(m.items) == 0 || m.section >= len(kinds) {
-			m.notice = "请用空格选择章节或项目"
+		if len(m.items) == 0 || m.section >= len(kinds) || m.section == 0 {
+			m.notice = "请用空格选择项目"
 			return
 		}
 		m.startKind = m.section
@@ -411,13 +377,6 @@ func (m *appModel) updateStart(key string) tea.Cmd {
 		if err := course.ValidateTaskTarget(m.detail, u.Kind, target); err != nil {
 			m.notice = err.Error()
 			return nil
-		}
-		if u.Kind == config.TaskKindTaskPoints {
-			for _, p := range m.detail.TaskPoints {
-				if m.items[p.ID] && !slices.Contains(target.ChapterIDs, p.ChapterID) {
-					target.ChapterIDs = append(target.ChapterIDs, p.ChapterID)
-				}
-			}
 		}
 		u.Target = &target
 	}
@@ -519,7 +478,7 @@ func (m *appModel) listPanel(w, h int) string {
 		if m.selected[c.Key] {
 			markText, markFg, markBold = "[x] ", colorSuccess, true
 		}
-		stat := formatPercent(c.JobFinishCount, c.JobCount)
+		stat := fmt.Sprintf("%d/%d %s", c.JobFinishCount, c.JobCount, formatPercent(c.JobFinishCount, c.JobCount))
 		statFg := colorSecondary
 		statBold := false
 		switch {
@@ -541,19 +500,6 @@ func (m *appModel) listPanel(w, h int) string {
 		lines = append(lines, renderRow(i == m.cursor, left, right, w-4))
 	}
 	return panel(lines, !m.focused, w, h)
-}
-
-func pointKindColor(kind string) lipgloss.TerminalColor {
-	switch kind {
-	case "视频", "音频", "微课", "直播":
-		return colorSecondary
-	case "章节测试":
-		return colorWarning
-	case "文档", "阅读":
-		return colorAccent
-	default:
-		return colorMuted
-	}
 }
 
 func statusColor(status string) lipgloss.TerminalColor {
@@ -623,7 +569,7 @@ func (m *appModel) detailPanel(w, h int) string {
 			sep = "  "
 		}
 		lines = append(lines, strings.Join(titles, sep))
-		if d.Incomplete || d.TaskPointsIncomplete {
+		if d.Incomplete {
 			lines = append(lines, styleWarning.Render("部分内容未加载  r 刷新"))
 		}
 		count := h - 2 - len(lines)
@@ -665,16 +611,6 @@ func (m *appModel) detailPanel(w, h int) string {
 					used += lipgloss.Width(r.stat) + 1
 				}
 				left = append(left, styledSpan{text: truncateDisplay(r.title, max(4, width-used)), plain: true, bold: true})
-			case r.kind != "":
-				left = append(left, styledSpan{text: "  ", plain: true})
-				used += 2
-				if r.completed {
-					left = append(left, styledSpan{text: "已完成 ", fg: colorSuccess, bold: true})
-					used += 7
-				}
-				left = append(left, styledSpan{text: r.kind + "  ", fg: pointKindColor(r.kind), bold: true})
-				used += lipgloss.Width(r.kind) + 2
-				left = append(left, styledSpan{text: truncateDisplay(r.title, max(4, width-used)), plain: true})
 			case r.status != "":
 				left = append(left, styledSpan{text: r.status + "  ", fg: statusColor(r.status), bold: true})
 				used += lipgloss.Width(r.status) + 2

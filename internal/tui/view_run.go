@@ -34,7 +34,7 @@ func (m *appModel) beginBatch(user config.Batch) tea.Cmd {
 	m.stopRequests()
 	m.modal = modalNone
 	ctx, cancel := context.WithCancel(m.ctx)
-	b := &batchView{kindKey: user.Kind, kind: labels[user.Kind], total: len(user.Courses), cancel: cancel, events: make(chan tea.Msg, 64), progress: map[string]activity.ProgressUpdate{}, logs: []string{"正在获取课程"}}
+	b := &batchView{kindKey: user.Kind, kind: labels[user.Kind], total: len(user.Courses), cancel: cancel, events: make(chan tea.Msg, 64), progress: map[string]activity.ProgressUpdate{}}
 	m.batch = b
 	cfg := m.client.settings.AppConfig
 	send := func(msg tea.Msg) {
@@ -176,6 +176,10 @@ func (m *appModel) batchView() (string, []string) {
 	count := h - top - 3
 	start := max(0, len(b.logs)-count-b.offset)
 	end := min(len(b.logs), start+count)
-	logView := logHeader + "\n" + highlightLogLines(b.logs[start:end], w-4)
+	logContent := "等待任务开始"
+	if len(b.logs) > 0 {
+		logContent = highlightLogLines(b.logs[start:end], w-4)
+	}
+	logView := logHeader + "\n" + logContent
 	return panel(lines, true, w, top) + "\n" + stylePanel.Width(w-2).Height(h-top-2).Render(logView), hints
 }
