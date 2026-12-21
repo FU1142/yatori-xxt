@@ -25,7 +25,7 @@ type coursesPane struct {
 	generation                       int
 	cancel                           context.CancelFunc
 	detail                           *course.Detail
-	section, row                     int
+	row                              int
 	rows                             []contentRow
 	items                            map[string]bool
 	startIDs, startNames, startItems []string
@@ -88,7 +88,7 @@ func (m *appModel) selectCourse() tea.Cmd {
 	m.stopRequests()
 	m.focused = false
 	m.detail, m.detailError, m.rows = nil, "", nil
-	m.row, m.section = 0, 0
+	m.row = 0
 	m.items = map[string]bool{}
 	if len(m.visible) == 0 {
 		return nil
@@ -136,7 +136,7 @@ func (m *appModel) courseMessage(msg tea.Msg) tea.Cmd {
 			return nil
 		}
 		m.detail = v.data
-		m.rows = contentRows(v.data, m.section)
+		m.rows = contentRows(v.data)
 	}
 	return nil
 }
@@ -234,42 +234,42 @@ func (m *appModel) updateCourses(msg tea.KeyMsg) tea.Cmd {
 }
 
 type contentRow struct {
-	title     string
-	status    string
-	stat      string
-	isChapter bool
-	completed bool
-	ids       []string
+	title, status, id string
+	deadline          string
+	kind              int
 }
 
-func contentRows(d *course.Detail, section int) []contentRow {
-	var rows []contentRow
-	add := func(row contentRow, id string, runnable bool) {
-		if runnable && id != "" {
-			row.ids = []string{id}
+func assessmentDeadline(endAt int64, failed, hide bool) string {
+	if hide {
+		return ""
+	}
+	if endAt > 0 {
+		return "截止时间：" + time.UnixMilli(endAt).Format("2006年01月02日")
+	}
+	if failed {
+		return "截止时间：加载失败"
+	}
+	return "截止时间：未知"
+}
+
+func contentRows(d *course.Detail) []contentRow {
+	rows := make([]contentRow, 0, len(d.Works)+len(d.Exams))
+	for _, w := range d.Works {
+		status := course.WorkDisplayStatus(w)
+		row := contentRow{title: w.Name, status: status, kind: 1,
+			deadline: assessmentDeadline(w.EndAt, w.DeadlineFailed, aggregation.IsCompletedWorkStatus(status) || status == "已截止")}
+		if course.WorkRunnable(w) {
+			row.id = course.WorkID(d.Course.Key, w)
 		}
 		rows = append(rows, row)
 	}
-	switch section {
-	case 0:
-		rows = append(rows, contentRow{
-			title:     fmt.Sprintf("任务点完成  %d/%d", d.Course.JobFinishCount, d.Course.JobCount),
-			stat:      formatPercent(d.Course.JobFinishCount, d.Course.JobCount),
-			isChapter: true,
-			completed: d.Course.JobCount > 0 && d.Course.JobFinishCount >= d.Course.JobCount,
-		})
-	case 1:
-		for _, w := range d.Works {
-			add(contentRow{title: w.Name, status: w.Status}, course.WorkID(d.Course.Key, w), course.WorkRunnable(w))
+	for _, e := range d.Exams {
+		row := contentRow{title: e.Name, status: e.Status, kind: 2,
+			deadline: assessmentDeadline(e.EndAt, e.DeadlineFailed, aggregation.IsCompletedExamStatus(e.Status) || e.Status == "已截止")}
+		if course.ExamRunnable(e) {
+			row.id = course.ExamID(d.Course.Key, e)
 		}
-	case 2:
-		for _, e := range d.Exams {
-			add(contentRow{title: e.Name, status: e.Status}, course.ExamID(d.Course.Key, e), course.ExamRunnable(e))
-		}
-	case 3:
-		for _, doc := range d.Documents {
-			add(contentRow{title: doc.Name}, "", false)
-		}
+		rows = append(rows, row)
 	}
 	return rows
 }
@@ -279,36 +279,21 @@ func (m *appModel) updateContent(key string) tea.Cmd {
 	case "esc", "left", "h":
 		m.focused = false
 		clear(m.items)
-	case "tab", "right", "shift+tab":
-		if len(m.items) > 0 {
-			m.notice = "请先取消选择或开始执行"
-			return nil
-		}
-		step := 1
-		if key == "shift+tab" {
-			step = 3
-		}
-		m.section = (m.section + step) % 4
-		m.row = 0
-		if m.detail != nil {
-			m.rows = contentRows(m.detail, m.section)
-		}
 	case " ", "enter":
 		if len(m.rows) == 0 {
 			return nil
 		}
-		ids := m.rows[m.row].ids
-		if len(ids) == 0 {
+		r := m.rows[m.row]
+		switch {
+		case r.id == "":
 			m.notice = "此项不可执行"
-			return nil
-		}
-		selectAll := slices.ContainsFunc(ids, func(id string) bool { return !m.items[id] })
-		for _, id := range ids {
-			if selectAll {
-				m.items[id] = true
-			} else {
-				delete(m.items, id)
-			}
+		case m.items[r.id]:
+			delete(m.items, r.id)
+		case len(m.items) > 0 && m.startKind != r.kind:
+			m.notice = "作业和考试请分批选择"
+		default:
+			m.startKind = r.kind
+			m.items[r.id] = true
 		}
 	default:
 		m.row = move(m.row, len(m.rows), key)
@@ -318,18 +303,20 @@ func (m *appModel) updateContent(key string) tea.Cmd {
 
 func (m *appModel) openStart() {
 	m.startIDs, m.startNames, m.startItems = nil, nil, nil
-	m.startKind = 0
+	if !m.focused {
+		m.startKind = 0
+	}
 	if len(m.visible) == 0 {
 		m.notice = "请先选择课程"
 		return
 	}
 	current := m.visible[m.cursor]
 	if m.focused {
-		if len(m.items) == 0 || m.section >= len(kinds) || m.section == 0 {
+		if len(m.items) == 0 {
 			m.notice = "请用空格选择项目"
 			return
 		}
-		m.startKind = m.section
+
 		for id := range m.items {
 			m.startItems = append(m.startItems, id)
 		}
@@ -424,7 +411,7 @@ func (m *appModel) courseView() (string, []string) {
 	if m.focused {
 		hints = []string{
 			keyHint("Space", "选择"),
-			keyHint("Tab", "切换内容"),
+			keyHint("↑↓", "移动"),
 			keyHint("s", "开始"),
 			keyHint("Esc", "返回"),
 		}
@@ -476,7 +463,7 @@ func (m *appModel) listPanel(w, h int) string {
 		c := m.visible[i]
 		markText, markFg, markBold := "[ ] ", colorSubtle, false
 		if m.selected[c.Key] {
-			markText, markFg, markBold = "[x] ", colorSuccess, true
+			markText, markFg, markBold = "[✓] ", colorSuccess, true
 		}
 		stat := fmt.Sprintf("%d/%d %s", c.JobFinishCount, c.JobCount, formatPercent(c.JobFinishCount, c.JobCount))
 		statFg := colorSecondary
@@ -504,6 +491,10 @@ func (m *appModel) listPanel(w, h int) string {
 
 func statusColor(status string) lipgloss.TerminalColor {
 	switch {
+	case status == "已截止" || status == "已结束":
+		return colorMuted
+	case aggregation.IsCompletedWorkStatus(status):
+		return colorSuccess
 	case strings.Contains(status, "待") || strings.Contains(status, "未"):
 		return colorWarning
 	case strings.Contains(status, "已") || strings.Contains(status, "完成"):
@@ -524,15 +515,27 @@ func (m *appModel) detailPanel(w, h int) string {
 		titleStyle = stylePanelTitle
 	}
 	lines := []string{titleStyle.Render(truncateDisplay(c.CourseName, width))}
-	stat := fmt.Sprintf("%d / %d", c.JobFinishCount, c.JobCount)
-	statStyled := styleSecondary.Render(stat)
+	if h >= 10 {
+		lines = append(lines, styleMuted.Render(truncateDisplay(c.CourseTeacher, width)), "")
+	}
+	stat := fmt.Sprintf("%d/%d %s", c.JobFinishCount, c.JobCount, formatPercent(c.JobFinishCount, c.JobCount))
+	progress := styleSecondary
 	if c.JobCount > 0 && c.JobFinishCount >= c.JobCount {
-		statStyled = styleSuccess.Render(stat)
+		progress = styleSuccess
 	}
-	lines = append(lines, spread(styleMuted.Render(truncateDisplay(c.CourseTeacher, width-len(stat)-1)), statStyled, width))
+	lines = append(lines, spread(styleTextStrong.Render(truncateDisplay("章节任务点", width-len(stat)-1)), progress.Render(stat), width))
+	lines = append(lines, renderProgressBar(c.JobFinishCount, c.JobCount, min(36, width)))
+	if m.detail != nil && len(m.detail.Chapters.Knowledge) == 0 && !slices.Contains(m.detail.PartialReasons, "chapters_error") && h >= 14 {
+		lines = append(lines, styleMuted.Render("暂无章节"))
+	}
 	if h >= 12 {
-		lines = append(lines, renderProgressBar(c.JobFinishCount, c.JobCount, width), "")
+		deadline := strings.TrimSpace(c.EndDate)
+		if deadline == "" {
+			deadline = "未提供"
+		}
+		lines = append(lines, styleMuted.Render(truncateDisplay("课程截止 "+deadline, width)))
 	}
+	lines = append(lines, "")
 	switch {
 	case m.detailError != "":
 		lines = append(lines, styleDanger.Render(truncateDisplay(m.detailError, width)))
@@ -542,86 +545,79 @@ func (m *appModel) detailPanel(w, h int) string {
 		lines = append(lines, renderLoading(m.spinner, "正在获取详情", width))
 	default:
 		d := m.detail
-		var titles []string
-		wideTabs := width >= 44
-		for i, name := range []string{"章节", "作业", "考试", "资料"} {
-			n := []int{len(d.Chapters.Knowledge), len(d.Works), len(d.Exams), len(d.Documents)}[i]
-			if wideTabs {
-				name += fmt.Sprintf(" %d", n)
-			}
-			if i == m.section {
-				if wideTabs {
-					name = styleTabActive.Render(name)
-				} else {
-					name = styleTabActiveCompact.Render(name)
-				}
-			} else {
-				if wideTabs {
-					name = styleTabInactive.Render(name)
-				} else {
-					name = styleTabInactiveCompact.Render(name)
-				}
-			}
-			titles = append(titles, name)
-		}
-		sep := " "
-		if !wideTabs {
-			sep = "  "
-		}
-		lines = append(lines, strings.Join(titles, sep))
+		header := stylePanelTitle.Render(fmt.Sprintf("作业 %d  考试 %d", len(d.Works), len(d.Exams)))
 		if d.Incomplete {
-			lines = append(lines, styleWarning.Render("部分内容未加载  r 刷新"))
+			header += " " + styleWarning.Render("部分未加载  r 刷新")
 		}
-		count := h - 2 - len(lines)
-		start := windowStart(m.row, len(m.rows), count)
-		if len(m.rows) == 0 {
-			lines = append(lines, styleMuted.Render("暂无内容"))
+		for _, reason := range d.PartialReasons {
+			name := map[string]string{"chapters_error": "章节", "works_error": "作业", "exams_error": "考试"}[reason]
+			if name != "" {
+				lines = append(lines, styleWarning.Render(name+"加载失败"))
+			}
 		}
-		for i := start; i < min(len(m.rows), start+count); i++ {
+		lines = append(lines, header)
+		if len(m.rows) == 0 && !d.Incomplete {
+			lines = append(lines, styleMuted.Render("暂无作业和考试"))
+		}
+		count := max(0, h-2-len(lines))
+		start := contentWindowStart(m.rows, m.row, count)
+		for i := start; i < len(m.rows) && count > 0; i++ {
 			r := m.rows[i]
-			sel := m.focused && i == m.row
-			markText, markFg, markBold := "    ", colorSubtle, false
-			if len(r.ids) > 0 {
-				markText = "[ ] "
-				selected := 0
-				for _, id := range r.ids {
-					if m.items[id] {
-						selected++
-					}
-				}
-				if selected == len(r.ids) {
-					markText, markFg, markBold = "[x] ", colorSuccess, true
-				} else if selected > 0 {
-					markText, markFg, markBold = "[-] ", colorWarning, true
-				}
+			height := 1
+			if r.deadline != "" {
+				height++
 			}
-			left := []styledSpan{{text: markText, fg: markFg, bold: markBold}}
-			var right []styledSpan
-			used := 6
-			switch {
-			case r.isChapter:
-				statFg := colorMuted
-				if r.completed {
-					statFg = colorSuccess
-				} else if r.stat != "0/0" {
-					statFg = colorSecondary
-				}
-				if r.stat != "" {
-					right = []styledSpan{{text: r.stat, fg: statFg, bold: r.completed}}
-					used += lipgloss.Width(r.stat) + 1
-				}
-				left = append(left, styledSpan{text: truncateDisplay(r.title, max(4, width-used)), plain: true, bold: true})
-			case r.status != "":
-				left = append(left, styledSpan{text: r.status + "  ", fg: statusColor(r.status), bold: true})
-				used += lipgloss.Width(r.status) + 2
-				left = append(left, styledSpan{text: truncateDisplay(r.title, max(4, width-used)), plain: true})
-			default:
-				left = append(left, styledSpan{text: truncateDisplay(r.title, max(4, width-used)), plain: true})
+			if height > count && i > start {
+				break
 			}
-			lines = append(lines, renderRow(sel, left, right, width))
+			mark, fg := "    ", colorSubtle
+			if r.id != "" {
+				mark = "[ ] "
+			}
+			if m.items[r.id] {
+				mark, fg = "[✓] ", colorSuccess
+			}
+			badge := colorPrimary
+			if kinds[r.kind] == config.TaskKindExams {
+				badge = colorAccent
+			}
+			tag := "【" + labels[kinds[r.kind]] + "】 "
+			status := truncateDisplay(r.status, width/3)
+			available := width - 3 - lipgloss.Width(mark+tag+status)
+			left := []styledSpan{{text: mark, fg: fg, bold: m.items[r.id]}, {text: tag, fg: badge, bold: true}, {text: truncateDisplay(r.title, available), plain: true}}
+			right := []styledSpan{{text: status, fg: statusColor(r.status)}}
+			lines = append(lines, renderRow(m.focused && i == m.row, left, right, width))
+			count--
+			if r.deadline != "" && count > 0 {
+				lines = append(lines, styleMuted.Render(truncateDisplay("      "+r.deadline, width)))
+				count--
+			}
 		}
 	}
 	return panel(lines, m.focused, w, h)
+}
+
+func contentWindowStart(rows []contentRow, cursor, height int) int {
+	if len(rows) == 0 {
+		return 0
+	}
+	start := min(cursor, len(rows)-1)
+	used := 1
+	if rows[start].deadline != "" {
+		used++
+	}
+	for start > 0 {
+		size := 1
+		if rows[start-1].deadline != "" {
+			size++
+		}
+		if used+size > height/2 {
+			break
+		}
+		used += size
+		start--
+	}
+	return start
 }
 
 func (m *appModel) searchWidth() int {

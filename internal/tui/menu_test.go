@@ -90,9 +90,8 @@ func (f *sampleCatalog) Catalog(context.Context, string) (course.CatalogResult, 
 
 func (f *sampleCatalog) Detail(_ context.Context, _ string, c aggregation.Course) (*course.Detail, error) {
 	return &course.Detail{Course: c, Chapters: aggregation.ChapterList{Knowledge: []aggregation.KnowledgeItem{{ID: 1, Name: "第一章", PointTotal: 3, PointFinished: 1}, {ID: 2, Name: "第二章"}}},
-		Works:     []aggregation.Work{{Name: "作业一", Status: "待做"}, {Name: "作业二", Status: "已交"}},
-		Exams:     []aggregation.Exam{{Name: "期中", Status: "待做"}},
-		Documents: []course.Document{{Name: "课程资料"}},
+		Works: []aggregation.Work{{Name: "作业一", Status: "待做"}, {Name: "作业二", Status: "已交"}},
+		Exams: []aggregation.Exam{{Name: "期中", Status: "待做"}},
 	}, nil
 }
 
@@ -276,8 +275,8 @@ func TestTargetSelection(t *testing.T) {
 		ids      []string
 		chapters []int
 	}{
-		{"work", []string{"tab"}, config.TaskKindWorks, []string{course.WorkID("a", aggregation.Work{Name: "作业一"})}, nil},
-		{"exam", []string{"tab", "tab"}, config.TaskKindExams, []string{course.ExamID("a", aggregation.Exam{Name: "期中"})}, nil},
+		{"work", nil, config.TaskKindWorks, []string{course.WorkID("a", aggregation.Work{Name: "作业一"})}, nil},
+		{"exam", []string{"down", "down"}, config.TaskKindExams, []string{course.ExamID("a", aggregation.Exam{Name: "期中"})}, nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			m := sampleModel(t)
@@ -306,14 +305,33 @@ func TestTargetSelection(t *testing.T) {
 	}
 }
 
-func TestChapterTabShowsCourseTaskCountOnly(t *testing.T) {
+func TestMixedAssessmentSelection(t *testing.T) {
+	m := sampleModel(t)
+	press(m, " ")
+	if !strings.Contains(m.View(), "[✓]") {
+		t.Fatal(m.View())
+	}
+	press(m, " ", "enter", " ")
+	view := m.View()
+	for _, want := range []string{"[✓]", "【作业】", "【考试】", "章节任务点", "3/6 50%"} {
+		if !strings.Contains(view, want) {
+			t.Fatalf("missing %s: %s", want, view)
+		}
+	}
+	press(m, "down", "down", " ")
+	if len(m.items) != 1 || !m.items[m.rows[0].id] {
+		t.Fatal(m.items)
+	}
+}
+
+func TestCourseProgressAndAssessments(t *testing.T) {
 	m := sampleModel(t)
 	view := m.View()
 	if !strings.Contains(view, "3/6 50%") || strings.Contains(view, "极限") || strings.Contains(view, "讲义") || strings.Contains(view, "第二讲") {
 		t.Fatal(view)
 	}
 	press(m, "enter")
-	if len(m.rows) != 1 || len(m.rows[0].ids) != 0 || m.rows[0].title != "任务点完成  3/6" {
+	if len(m.rows) != 3 || !strings.Contains(view, "作业一") || !strings.Contains(view, "期中") {
 		t.Fatalf("chapter rows = %#v", m.rows)
 	}
 	m.openStart()
@@ -417,4 +435,55 @@ func TestTerminalLayouts(t *testing.T) {
 	press(m, "esc")
 	m.batch = &batchView{kind: "任务点", total: 2, logs: []string{"正在读取章节", strings.Repeat("任务进度", 40)}}
 	check("running")
+}
+
+func TestCourseAndAssessmentDeadlines(t *testing.T) {
+	m := sampleModel(t)
+	m.width, m.height = 120, 36
+	m.visible[0].EndDate = "2028-09-03 14:52"
+	m.detail.Chapters.Knowledge = nil
+	m.detail.Works = []aggregation.Work{{Name: "待批阅作业", Status: "待批阅", EndAt: time.Date(2027, 1, 4, 22, 0, 0, 0, time.Local).UnixMilli()}}
+	m.detail.Exams = []aggregation.Exam{{Name: "期末考试", Status: "未开始"}}
+	m.rows = contentRows(m.detail)
+	view := m.detailPanel(80, 32)
+	for _, want := range []string{"暂无章节", "课程截止 2028-09-03 14:52", "待批阅作业", "期末考试", "截止时间：未知"} {
+		if !strings.Contains(view, want) {
+			t.Fatalf("missing %q in %s", want, view)
+		}
+	}
+	if strings.Contains(view, "2027年01月04日") {
+		t.Fatal("review work shows deadline")
+	}
+	if m.rows[0].id != "" {
+		t.Fatal("completed work is selectable")
+	}
+	m.detail.Exams[0].DeadlineFailed = true
+	m.rows = contentRows(m.detail)
+	if view = m.detailPanel(80, 32); !strings.Contains(view, "截止时间：加载失败") {
+		t.Fatal(view)
+	}
+	m.detail.Incomplete = true
+	m.detail.PartialReasons = []string{"chapters_error"}
+	view = m.detailPanel(80, 32)
+	if strings.Contains(view, "暂无章节") || !strings.Contains(view, "章节加载失败") {
+		t.Fatal(view)
+	}
+}
+
+func TestMixedAssessmentScrollKeepsDeadlineVisible(t *testing.T) {
+	m := sampleModel(t)
+	m.width, m.height = 100, 22
+	m.detail.Works = nil
+	for i := 0; i < 30; i++ {
+		m.detail.Works = append(m.detail.Works, aggregation.Work{Name: strings.Repeat("长标题", 20), Status: "未交"})
+	}
+	m.rows = contentRows(m.detail)
+	m.focused = true
+	for i := 0; i < 30; i++ {
+		m.row = i
+		view := m.detailPanel(60, 18)
+		if lipgloss.Width(view) > 60 || lipgloss.Height(view) > 18 || !strings.Contains(view, "截止时间：未知") {
+			t.Fatal(view)
+		}
+	}
 }

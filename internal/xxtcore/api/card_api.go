@@ -372,64 +372,6 @@ func (cache *Session) fetchChapterWorkAlternateResponseContext(ctx context.Conte
 	return cache.readChapterWorkResponse(res, "/mooc-ans/work/phone/work", "备用章节测试题目", false)
 }
 
-func (cache *Session) submitDocOrBook(ctx context.Context, base string, p *DocumentPoint, op string, retry int, lastErr error) (string, error) {
-	return cache.doGetRetry(ctx, func() string {
-		params := url.Values{
-			"jobid":       {p.JobID},
-			"knowledgeid": {strconv.Itoa(p.KnowledgeID)},
-			"courseid":    {p.CourseID},
-			"clazzid":     {p.ClassID},
-			"jtoken":      {p.Jtoken},
-			"_dc":         {strconv.FormatInt(time.Now().UnixMilli(), 10)},
-		}
-		return base + "?" + params.Encode()
-	}, map[string]string{
-		"User-Agent":         GetUA("mobile"),
-		"Sec-Ch-Ua-Platform": "Windows",
-		"Accept":             "*/*",
-		"Host":               "mooc1.chaoxing.com",
-		"Connection":         "keep-alive",
-		"Content-Type":       " application/json",
-	}, op, retry, lastErr, true)
-}
-
-func (cache *Session) SubmitDocumentProgressRequestContext(ctx context.Context, p *DocumentPoint, retry int, lastErr error) (string, error) {
-	return cache.submitDocOrBook(ctx, "https://mooc1.chaoxing.com/ananas/job/document", p, "提交文档进度", retry, lastErr)
-}
-
-func (cache *Session) SubmitBookProgressRequestContext(ctx context.Context, p *DocumentPoint, retry int, lastErr error) (string, error) {
-	return cache.submitDocOrBook(ctx, "https://mooc1.chaoxing.com/ananas/job", p, "提交书籍进度", retry, lastErr)
-}
-
-func (cache *Session) SubmitReadProgressRequestContext(ctx context.Context, p *DocumentPoint, retry int, lastErr error) (string, error) {
-	ctx = ensureCtx(ctx)
-	if err := ctx.Err(); err != nil {
-		return "", err
-	}
-	urlStr := fmt.Sprintf("https://mooc1-api.chaoxing.com/ananas/job/readv2?jobid=%s&knowledgeid=%d&courseid=%s&clazzid=%s&jtoken=%s&checkMicroTopic=true&microTopicId=0&_dc=%d",
-		p.JobID, p.KnowledgeID, p.CourseID, p.ClassID, p.Jtoken, time.Now().UnixMilli())
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, urlStr, nil)
-	if err != nil {
-		return "", err
-	}
-	addHeaders(req, map[string]string{
-		"User-Agent":       GetUA("mobile"),
-		"X-Requested-With": "XMLHttpRequest",
-		"Accept-Language":  "zh-CN,en-US;q=0.9",
-		"Accept":           "*/*",
-		"Host":             "mooc1-api.chaoxing.com",
-		"Connection":       "keep-alive",
-	})
-	addCookies(req, cache.cookies)
-	res, err := cache.requestClient().Do(req)
-	if err != nil {
-		return "", err
-	}
-	defer res.Body.Close()
-	body, err := io.ReadAll(res.Body)
-	return string(body), err
-}
-
 func moocDefaultHeaders(host string) map[string]string {
 	return map[string]string{"User-Agent": defaultUserAgent, "Accept": "*/*", "Host": host, "Connection": "keep-alive"}
 }

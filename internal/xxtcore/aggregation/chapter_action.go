@@ -118,6 +118,8 @@ func FetchChapterPointsContext(ctx context.Context, cache *api.Session, chapters
 			}
 			var pointObj api.Point
 			switch pointType {
+			case "insertdoc", "document", "insertbook", "insertreadV2":
+				continue
 			case string(api.Video), string(api.InsertAudio):
 				objectID, okID := point.Data["objectid"].(string)
 				if !okID || objectID == "" {
@@ -169,30 +171,6 @@ func FetchChapterPointsContext(ctx context.Context, cache *api.Session, chapters
 					CardIndex: cardIndex, CourseID: courseIDStr, ClassID: classIDStr, KnowledgeID: card.KnowledgeID,
 					Cpi: cpiStr, WorkID: workID, SchoolID: schoolID, JobID: jobID, Type: api.Work, IsSet: true,
 				}
-			case string(api.Insertdoc), string(api.Document):
-				objectID, _ := point.Data["objectid"].(string)
-				jobID, _ := point.Data["_jobid"].(string)
-				if objectID == "" || jobID == "" {
-					continue
-				}
-				pointObj.DocumentPoint = api.DocumentPoint{
-					CardIndex: cardIndex, CourseID: courseIDStr, ClassID: classIDStr, KnowledgeID: card.KnowledgeID,
-					Cpi: cpiStr, ObjectID: objectID, JobID: jobID, Type: api.Document, IsSet: true,
-				}
-			case string(api.InsertReadV2), string(api.InsertBook):
-				jobID, _ := point.Data["_jobid"].(string)
-				if jobID == "" {
-					continue
-				}
-				dp := api.DocumentPoint{
-					CardIndex: cardIndex, CourseID: courseIDStr, ClassID: classIDStr, KnowledgeID: card.KnowledgeID,
-					Cpi: cpiStr, JobID: jobID, Type: api.CardType(pointType), IsSet: true,
-				}
-				if pointType == string(api.InsertReadV2) {
-					dp.Title, _ = point.Data["title"].(string)
-					dp.Read, _ = point.Data["resd"].(bool)
-				}
-				pointObj.DocumentPoint = dp
 			case string(api.Hyperlink):
 				jobID, _ := point.Data["_jobid"].(string)
 				if jobID == "" {

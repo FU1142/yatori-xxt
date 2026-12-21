@@ -13,6 +13,8 @@ import (
 
 func isDisallowedTextRune(r rune) bool {
 	switch r {
+	case 0x2713:
+		return false
 	case 0x00B7, 0x30FB, 0x2027, 0xFE0F, 0x200D:
 		return true
 	}
@@ -82,5 +84,16 @@ func TestNoEmojiOrMiddleDot(t *testing.T) {
 	})
 	if err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestCheckMarkAllowed(t *testing.T) {
+	if isDisallowedTextRune(0x2713) {
+		t.Fatal("check mark must be allowed")
+	}
+	for _, r := range []rune{0x00B7, 0xFE0F, 0x1F600, 0x2705} {
+		if !isDisallowedTextRune(r) {
+			t.Fatalf("unexpected allowed rune %U", r)
+		}
 	}
 }

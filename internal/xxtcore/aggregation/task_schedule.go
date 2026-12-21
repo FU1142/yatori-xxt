@@ -57,8 +57,35 @@ func PopulateWorkScheduleContext(ctx context.Context, cache *xuexitongApi.Sessio
 	if err != nil {
 		return err
 	}
+	doc, err := goquery.NewDocumentFromReader(strings.NewReader(html))
+	if err != nil {
+		return err
+	}
+	work.CanSubmit = parseWorkSubmissionAvailability(doc)
 	work.OpenAt, work.EndAt = populateTaskScheduleParams(work.Params, html, work.RemainTime, time.Now())
 	return nil
+}
+
+func parseWorkSubmissionAvailability(doc *goquery.Document) *bool {
+	var available *bool
+	doc.Find("input[onclick],button[onclick],a[onclick],span[onclick]").Each(func(_ int, element *goquery.Selection) {
+		action, _ := element.Attr("onclick")
+		function := strings.TrimSpace(strings.SplitN(action, "(", 2)[0])
+		switch function {
+		case "jump":
+			_, disabled := element.Attr("disabled")
+			value := !disabled
+			if value || available == nil {
+				available = &value
+			}
+		case "look":
+			if available == nil {
+				value := false
+				available = &value
+			}
+		}
+	})
+	return available
 }
 
 func PopulateExamScheduleContext(ctx context.Context, cache *xuexitongApi.Session, exam *Exam) error {

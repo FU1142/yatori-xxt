@@ -114,7 +114,6 @@ func (s *Service) Detail(ctx context.Context, user string, selected aggregation.
 	for i := range cloned.Exams {
 		cloned.Exams[i].Params = maps.Clone(detail.Exams[i].Params)
 	}
-	cloned.Documents = slices.Clone(detail.Documents)
 	cloned.PartialReasons = slices.Clone(detail.PartialReasons)
 	return &cloned, nil
 }

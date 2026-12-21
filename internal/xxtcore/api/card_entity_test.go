@@ -15,7 +15,7 @@ func TestPointJSONKeysPreserveLegacyShape(t *testing.T) {
 	if err := json.Unmarshal(encoded, &fields); err != nil {
 		t.Fatal(err)
 	}
-	for _, key := range []string{"PointVideoDto", "PointWorkDto", "PointDocumentDto", "PointHyperlinkDto", "PointLiveDto", "PointBBsDto"} {
+	for _, key := range []string{"PointVideoDto", "PointWorkDto", "PointHyperlinkDto", "PointLiveDto", "PointBBsDto"} {
 		if _, ok := fields[key]; !ok {
 			t.Errorf("serialized Point missing legacy field %q: %s", key, encoded)
 		}

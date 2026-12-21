@@ -27,6 +27,8 @@ var (
 )
 
 type Work struct {
+	CanSubmit                                                             *bool  `json:"canSubmit,omitempty"`
+	DeadlineFailed                                                        bool   `json:"-"`
 	ID                                                                    string `json:"id"`
 	Runnable                                                              bool   `json:"runnable"`
 	CanRedo                                                               bool   `json:"canRedo,omitempty"`

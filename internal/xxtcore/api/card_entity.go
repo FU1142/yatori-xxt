@@ -18,7 +18,6 @@ type PointValue interface {
 type Point struct {
 	VideoPoint     `json:"PointVideoDto"`
 	WorkPoint      `json:"PointWorkDto"`
-	DocumentPoint  `json:"PointDocumentDto"`
 	HyperlinkPoint `json:"PointHyperlinkDto"`
 	LivePoint      `json:"PointLiveDto"`
 	BBSPoint       `json:"PointBBsDto"`
@@ -107,19 +106,6 @@ type BBSPoint struct {
 	IsSet                             bool
 }
 
-type DocumentPoint struct {
-	CardIndex         int
-	CourseID, ClassID string
-	KnowledgeID       int
-	Cpi               string
-	Read              bool
-	ObjectID, Title   string
-	JobID, Jtoken     string
-	IsJob             bool
-	Type              CardType
-	IsSet             bool
-}
-
 type VideoSession struct {
 	Client *http.Client
 	Acc    *Account
@@ -131,7 +117,7 @@ type Account struct {
 
 func (p *Point) All() iter.Seq[PointValue] {
 	return func(yield func(PointValue) bool) {
-		for _, v := range []PointValue{p.VideoPoint, p.WorkPoint, p.DocumentPoint, p.HyperlinkPoint, p.LivePoint, p.BBSPoint} {
+		for _, v := range []PointValue{p.VideoPoint, p.WorkPoint, p.HyperlinkPoint, p.LivePoint, p.BBSPoint} {
 			if !yield(v) {
 				return
 			}
@@ -139,7 +125,7 @@ func (p *Point) All() iter.Seq[PointValue] {
 	}
 }
 
-func ParsePoints(pointDTOs []Point) (videoDTOs []VideoPoint, workDTOs []WorkPoint, documentDTOs []DocumentPoint, hyperlinkDTOs []HyperlinkPoint, liveDTOs []LivePoint, bbsDTOs []BBSPoint) {
+func ParsePoints(pointDTOs []Point) (videoDTOs []VideoPoint, workDTOs []WorkPoint, hyperlinkDTOs []HyperlinkPoint, liveDTOs []LivePoint, bbsDTOs []BBSPoint) {
 	for _, card := range pointDTOs {
 
 		for dto := range card.All() {
@@ -151,8 +137,6 @@ func ParsePoints(pointDTOs []Point) (videoDTOs []VideoPoint, workDTOs []WorkPoin
 				videoDTOs = append(videoDTOs, v)
 			case WorkPoint:
 				workDTOs = append(workDTOs, v)
-			case DocumentPoint:
-				documentDTOs = append(documentDTOs, v)
 			case HyperlinkPoint:
 				hyperlinkDTOs = append(hyperlinkDTOs, v)
 			case LivePoint:
@@ -169,8 +153,6 @@ func (v VideoPoint) GetType() CardType     { return v.Type }
 func (v VideoPoint) IsSetted() bool        { return v.IsSet }
 func (w WorkPoint) GetType() CardType      { return w.Type }
 func (w WorkPoint) IsSetted() bool         { return w.IsSet }
-func (d DocumentPoint) GetType() CardType  { return d.Type }
-func (d DocumentPoint) IsSetted() bool     { return d.IsSet }
 func (d HyperlinkPoint) GetType() CardType { return d.Type }
 func (d HyperlinkPoint) IsSetted() bool    { return d.IsSet }
 func (d LivePoint) GetType() CardType      { return d.Type }
@@ -349,73 +331,6 @@ func (p *WorkPoint) AttachmentsDetection(attachment interface{}) (detected bool,
 	p.KToken = defaults["ktoken"].(string)
 	p.PUID = defaults["userid"].(string)
 	return flag, nil
-}
-
-func (p *DocumentPoint) AttachmentsDetection(attachment interface{}) (detected bool, err error) {
-	defer recoverAttachmentDetection("文档", &detected, &err)
-	_, atts, err := parseAttachmentRoot("文档", attachment)
-	if err != nil {
-		return false, err
-	}
-	for _, a := range atts {
-		att, _ := a.(map[string]interface{})
-		typeStr := ""
-		if att["type"] != nil {
-			typeStr = att["type"].(string)
-		} else if att["property"] != nil && att["property"].(map[string]interface{})["module"] != nil {
-			typeStr = att["property"].(map[string]interface{})["module"].(string)
-		}
-		if typeStr != "" && typeStr != "insertbook" && typeStr != "document" && typeStr != "insertdoc" && typeStr != "read" {
-			continue
-		}
-		prop, ok := att["property"].(map[string]interface{})
-		if !ok {
-			return false, errors.New("invalid property structure")
-		}
-		objectid, jobid := prop["objectid"], prop["jobid"]
-		switch typeStr {
-		case "", "insertbook":
-			if typeStr == "" {
-				if prop["name"] != nil {
-					p.Title = prop["name"].(string)
-				}
-				if jobid != nil {
-					p.JobID = jobid.(string)
-				}
-			}
-			if att["jtoken"] != nil {
-				p.Jtoken = att["jtoken"].(string)
-			}
-			p.IsJob = att["job"] != nil && att["job"].(bool)
-			if prop["bookname"] != nil {
-				p.Title = prop["bookname"].(string)
-			}
-		case "document", "insertdoc":
-			if att["job"] != nil {
-				p.IsJob = att["job"].(bool)
-			}
-			if objectid == p.ObjectID {
-				p.Title = prop["name"].(string)
-				p.Jtoken = att["jtoken"].(string)
-			}
-		case "read":
-			if att["job"] != nil {
-				p.IsJob = att["job"].(bool)
-			}
-			if jobid == p.JobID {
-				p.Title = prop["title"].(string)
-				p.Jtoken = att["jtoken"].(string)
-			}
-			if jobid != nil && p.JobID == jobid {
-				return true, nil
-			}
-			continue
-		}
-		if (p.ObjectID != "" && objectid == p.ObjectID) || (jobid != nil && p.JobID == jobid) {
-			break
-		}
-	}
-	return true, nil
 }
 
 func (p *HyperlinkPoint) AttachmentsDetection(attachment interface{}) (detected bool, err error) {

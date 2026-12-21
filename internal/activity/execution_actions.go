@@ -18,7 +18,6 @@ var (
 	fetchChapterWorkQuestionFn = aggregation.FetchChapterWorkQuestionContext
 	saveChapterWorkAnswerFn    = aggregation.SaveChapterWorkAnswerContext
 	answerChapterWorkFn        func(context.Context, *XXTActivity, *xuexitongApi.Session, *xuexitongApi.Question) error
-	executeDocumentAction      = aggregation.ExecuteDocumentContext
 )
 
 func init() {

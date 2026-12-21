@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/yatori-dev/yatori-xxt/internal/config"
 	"github.com/yatori-dev/yatori-xxt/internal/xxtcore/aggregation"
@@ -46,7 +47,29 @@ func WorkStatusRunnable(status string) bool {
 }
 
 func WorkRunnable(work aggregation.Work) bool {
-	return work.CanRedo || WorkStatusRunnable(work.Status)
+	if work.CanSubmit != nil {
+		return *work.CanSubmit && (work.CanRedo || WorkStatusRunnable(work.Status) || work.Status == "已截止")
+	}
+	if work.EndAt > 0 && work.EndAt < time.Now().UnixMilli() {
+		return false
+	}
+	return isCourseTaskOpen(courseTaskListItem{status: work.Status, remainTime: work.RemainTime, params: work.Params}) && (work.CanRedo || WorkStatusRunnable(work.Status))
+}
+
+func WorkDisplayStatus(work aggregation.Work) string {
+	if work.CanSubmit != nil && *work.CanSubmit && work.Status == "已截止" {
+		return "未交"
+	}
+	if work.Status == "未交" && work.CanSubmit != nil && !*work.CanSubmit {
+		end := work.EndAt
+		if end == 0 {
+			end = taskTimeMillis(firstParam(work.Params, "taskendtime", "endAt", "endTime", "deadline", "endtime"))
+		}
+		if end > 0 && end < time.Now().UnixMilli() {
+			return "已截止"
+		}
+	}
+	return work.Status
 }
 
 func ExamStatusRunnable(status string) bool {
@@ -55,7 +78,7 @@ func ExamStatusRunnable(status string) bool {
 }
 
 func ExamRunnable(exam aggregation.Exam) bool {
-	return exam.CanRedo || ExamStatusRunnable(exam.Status)
+	return isCourseTaskOpen(courseTaskListItem{status: exam.Status, remainTime: exam.RemainTime, params: exam.Params}) && (exam.CanRedo || ExamStatusRunnable(exam.Status))
 }
 
 func Normalize(value string) string {

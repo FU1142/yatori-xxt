@@ -93,6 +93,11 @@ func FetchCourseOutlineContext(ctx context.Context, cache *api.Session, cpi, key
 		return ChapterList{}, false, errors.New("[" + cache.Name + "] " + " 拉取章节失败" + err.Error())
 	}
 
+	return parseCourseOutline(chapter, cache.Name)
+}
+
+func parseCourseOutline(chapter, account string) (chaptersList ChapterList, ok bool, err error) {
+
 	type chapterKnowledge struct {
 		JobCount   int      `json:"jobcount"`
 		IsReview   int      `json:"isreview"`
@@ -125,14 +130,14 @@ func FetchCourseOutlineContext(ctx context.Context, cache *api.Session, cpi, key
 		} `json:"data"`
 	}
 	if err := json.Unmarshal([]byte(chapter), &response); err != nil {
-		return ChapterList{}, false, fmt.Errorf("[%s] 解析课程章节失败: %w", cache.Name, err)
+		return ChapterList{}, false, fmt.Errorf("[%s] 解析课程章节失败: %w", account, err)
 	}
 	if len(response.Data) == 0 {
-		return ChapterList{}, false, fmt.Errorf("[%s] 课程章节响应缺少 data", cache.Name)
+		return ChapterList{}, false, fmt.Errorf("[%s] 课程章节响应缺少 data", account)
 	}
 	chapterData := response.Data[0]
 	if len(chapterData.Course.Data) == 0 {
-		return ChapterList{}, false, fmt.Errorf("[%s] 课程章节响应缺少 course.data", cache.Name)
+		return ChapterList{}, false, fmt.Errorf("[%s] 课程章节响应缺少 course.data", account)
 	}
 
 	knowledgeData := chapterData.Course.Data[0].Knowledge.Data
@@ -159,10 +164,6 @@ func FetchCourseOutlineContext(ctx context.Context, cache *api.Session, cpi, key
 		IsStart:   chapterData.IsStart,
 		Bbsid:     chapterData.BbsID,
 		Knowledge: knowledgeItems,
-	}
-	if len(chaptersList.Knowledge) == 0 {
-
-		return ChapterList{}, false, errors.New("[" + cache.Name + "] " + "[" + chaptersList.ChatID + "] " + " 课程章节为空")
 	}
 	sort.Slice(chaptersList.Knowledge, func(i, j int) bool {
 		iLabelParts := strings.Split(chaptersList.Knowledge[i].Label, ".")

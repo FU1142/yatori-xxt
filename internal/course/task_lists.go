@@ -26,14 +26,11 @@ func pullWorkListContext(ctx context.Context, cache *xuexitongApi.Session, cours
 	}
 	works := make([]aggregation.Work, 0, len(items))
 	for _, work := range items {
-		if !isCourseTaskOpen(courseTaskListItem{status: work.Status, remainTime: work.RemainTime, params: work.Params}) {
-			continue
-		}
-		if !keepListedWork(work) {
-			continue
-		}
-		if err := aggregation.PopulateWorkScheduleContext(ctx, cache, &work); err != nil && ctx.Err() != nil {
-			return []aggregation.Work{}, ctx.Err()
+		if err := aggregation.PopulateWorkScheduleContext(ctx, cache, &work); err != nil {
+			if ctx.Err() != nil {
+				return nil, ctx.Err()
+			}
+			work.DeadlineFailed = true
 		}
 		work.CreatedAt = taskTimeMillis(work.Params["taskcreatetime"])
 		work.OpenAt = taskTimeMillis(firstParam(work.Params, "taskopentime", "startAt", "startTime"))
@@ -54,14 +51,11 @@ func pullExamListContext(ctx context.Context, cache *xuexitongApi.Session, cours
 	}
 	exams := make([]aggregation.Exam, 0, len(items))
 	for _, exam := range items {
-		if !isCourseTaskOpen(courseTaskListItem{status: exam.Status, remainTime: exam.RemainTime, params: exam.Params}) {
-			continue
-		}
-		if !keepListedExam(exam) {
-			continue
-		}
-		if err := aggregation.PopulateExamScheduleContext(ctx, cache, &exam); err != nil && ctx.Err() != nil {
-			return []aggregation.Exam{}, ctx.Err()
+		if err := aggregation.PopulateExamScheduleContext(ctx, cache, &exam); err != nil {
+			if ctx.Err() != nil {
+				return nil, ctx.Err()
+			}
+			exam.DeadlineFailed = true
 		}
 		exam.CreatedAt = taskTimeMillis(exam.Params["taskcreatetime"])
 		exam.OpenAt = taskTimeMillis(firstParam(exam.Params, "taskopentime", "startAt", "startTime"))
@@ -70,14 +64,6 @@ func pullExamListContext(ctx context.Context, cache *xuexitongApi.Session, cours
 		exams = append(exams, exam)
 	}
 	return exams, nil
-}
-
-func keepListedWork(work aggregation.Work) bool {
-	return !aggregation.IsCompletedWorkStatus(work.Status) || work.CanRedo
-}
-
-func keepListedExam(exam aggregation.Exam) bool {
-	return !aggregation.IsCompletedExamStatus(exam.Status) || exam.CanRedo
 }
 
 func isCourseTaskOpen(item courseTaskListItem) bool {

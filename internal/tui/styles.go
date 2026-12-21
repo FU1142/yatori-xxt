@@ -5,6 +5,7 @@ import (
 	"strings"
 	"unicode"
 
+	"github.com/charmbracelet/bubbles/progress"
 	"github.com/charmbracelet/bubbles/spinner"
 	"github.com/charmbracelet/bubbles/textinput"
 	"github.com/charmbracelet/lipgloss"
@@ -67,9 +68,6 @@ var (
 				Bold(true).
 				Foreground(colorDarkText).
 				Background(colorPrimary)
-
-	styleTabInactiveCompact = lipgloss.NewStyle().
-				Foreground(colorMuted)
 
 	styleHeaderRule = lipgloss.NewStyle().Foreground(colorBorder)
 
@@ -249,32 +247,25 @@ func renderProgressBar(done, total, width int) string {
 	if width <= 0 {
 		return ""
 	}
-	filled := 0
+	percent := 0.0
 	if total > 0 {
-		filled = min(width, max(0, width*done/total))
+		percent = min(1, max(0, float64(done)/float64(total)))
 	}
-	startRGB := [3]int{0x7C, 0x3A, 0xED}
-	endRGB := [3]int{0x74, 0xC7, 0xEC}
-	if total > 0 && done >= total {
-		startRGB = [3]int{0x34, 0xD3, 0x99}
-		endRGB = [3]int{0xA6, 0xE3, 0xA1}
+	start, end, empty := "#7C3AED", "#74C7EC", colorBorder.Dark
+	if !lipgloss.HasDarkBackground() {
+		start, end, empty = "#4F46E5", "#0284C7", colorBorder.Light
 	}
-	var b strings.Builder
-	for i := 0; i < filled; i++ {
-		t := 0.0
-		if width > 1 {
-			t = float64(i) / float64(width-1)
+	if percent == 1 {
+		start, end = "#34D399", "#A6E3A1"
+		if !lipgloss.HasDarkBackground() {
+			start, end = "#047857", "#10B981"
 		}
-		r := startRGB[0] + int(float64(endRGB[0]-startRGB[0])*t)
-		g := startRGB[1] + int(float64(endRGB[1]-startRGB[1])*t)
-		bl := startRGB[2] + int(float64(endRGB[2]-startRGB[2])*t)
-		c := lipgloss.Color(fmt.Sprintf("#%02X%02X%02X", r, g, bl))
-		b.WriteString(lipgloss.NewStyle().Foreground(c).Render("━"))
 	}
-	if filled < width {
-		b.WriteString(styleHeaderRule.Render(strings.Repeat("─", width-filled)))
-	}
-	return b.String()
+	bar := progress.New(progress.WithWidth(width), progress.WithoutPercentage(),
+		progress.WithFillCharacters('▰', '▱'), progress.WithScaledGradient(start, end),
+		progress.WithColorProfile(lipgloss.ColorProfile()))
+	bar.EmptyColor = empty
+	return bar.ViewAs(percent)
 }
 
 func panel(lines []string, focused bool, w, h int) string {

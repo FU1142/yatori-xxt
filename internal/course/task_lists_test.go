@@ -102,21 +102,6 @@ func TestTaskStatusRunnableMatrix(t *testing.T) {
 	}
 }
 
-func TestCompletedTaskListKeepsOnlyRedoableItems(t *testing.T) {
-	if keepListedWork(aggregation.Work{Status: "已完成"}) {
-		t.Fatal("completed work without redo should be filtered")
-	}
-	if !keepListedWork(aggregation.Work{Status: "已完成", CanRedo: true}) {
-		t.Fatal("completed work with redo should remain")
-	}
-	if keepListedExam(aggregation.Exam{Status: "已完成"}) {
-		t.Fatal("completed exam without redo should be filtered")
-	}
-	if !keepListedExam(aggregation.Exam{Status: "已完成", CanRedo: true}) {
-		t.Fatal("completed exam with redo should remain")
-	}
-}
-
 func TestRedoableTaskIsRunnable(t *testing.T) {
 	if !WorkRunnable(aggregation.Work{Status: "已完成", CanRedo: true}) {
 		t.Fatal("redoable completed work should be runnable")

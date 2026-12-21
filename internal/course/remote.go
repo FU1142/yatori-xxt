@@ -53,13 +53,9 @@ func pullDetailForCourseWith(ctx context.Context, selected aggregation.Course, a
 		if err != nil {
 			return err
 		}
-		courseID, err := strconv.Atoi(selected.CourseID)
-		if err != nil {
-			return err
-		}
-		chapters, _, err := aggregation.FetchCourseOutlineContext(callCtx, cache, selected.Cpi, clazzID)
-		if err != nil {
-			return err
+		chapters, _, chapterErr := aggregation.FetchCourseOutlineContext(callCtx, cache, selected.Cpi, clazzID)
+		if callCtx.Err() != nil {
+			return callCtx.Err()
 		}
 		var works []aggregation.Work
 		var exams []aggregation.Exam
@@ -82,20 +78,12 @@ func pullDetailForCourseWith(ctx context.Context, selected aggregation.Course, a
 			exams, examErr = pullExamListContext(callCtx, worker, selected)
 		})
 
-		nodes := make([]int, 0, len(chapters.Knowledge))
-		for _, item := range chapters.Knowledge {
-			nodes = append(nodes, item.ID)
-		}
-		incomplete := false
-		partialReasons := make([]string, 0, 3)
-		documents, documentErr, documentIncomplete := collectXXTDocumentsConcurrent(callCtx, acquire, &selected, chapters, nodes, courseID)
-		incomplete = incomplete || documentIncomplete || documentErr != nil
-		if documentErr != nil {
-			partialReasons = append(partialReasons, "documents_error")
-			documents = []Document{}
-		}
 		group.Wait()
-		incomplete = incomplete || workErr != nil || examErr != nil
+		partialReasons := make([]string, 0, 3)
+		incomplete := chapterErr != nil || workErr != nil || examErr != nil
+		if chapterErr != nil {
+			partialReasons = append(partialReasons, "chapters_error")
+		}
 		if workErr != nil {
 			partialReasons = append(partialReasons, "works_error")
 		}
@@ -108,7 +96,6 @@ func pullDetailForCourseWith(ctx context.Context, selected aggregation.Course, a
 			Chapters:       chapters,
 			Works:          works,
 			Exams:          exams,
-			Documents:      documents,
 			Incomplete:     incomplete,
 			PartialReasons: partialReasons,
 		}

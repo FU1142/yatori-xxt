@@ -3,14 +3,10 @@ package api
 type CardType string
 
 const (
-	Video        CardType = "insertvideo"
-	Work         CardType = "work"
-	Insertdoc    CardType = "insertdoc"
-	Document     CardType = "document"
-	InsertBook   CardType = "insertbook"
-	Hyperlink    CardType = "hyperlink"
-	Insertlive   CardType = "insertlive"
-	Insertbbs    CardType = "insertbbs"
-	InsertReadV2 CardType = "insertreadV2"
-	InsertAudio  CardType = "insertaudio"
+	Video       CardType = "insertvideo"
+	Work        CardType = "work"
+	Hyperlink   CardType = "hyperlink"
+	Insertlive  CardType = "insertlive"
+	Insertbbs   CardType = "insertbbs"
+	InsertAudio CardType = "insertaudio"
 )

@@ -22,6 +22,7 @@ var (
 )
 
 type Exam struct {
+	DeadlineFailed                                          bool   `json:"-"`
 	ID                                                      string `json:"id"`
 	Runnable                                                bool   `json:"runnable"`
 	CanRedo                                                 bool   `json:"canRedo,omitempty"`

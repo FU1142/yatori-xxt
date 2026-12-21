@@ -33,7 +33,8 @@ func (activity *XXTActivity) defaultScanCourse(ctx context.Context, session *wor
 		return result, err
 	}
 	if len(chapterOutline.Knowledge) == 0 {
-		return result, fmt.Errorf("课程章节为空")
+		activity.logCourse(course, "暂无章节")
+		return result, nil
 	}
 
 	activity.logCourse(course, fmt.Sprintf("获取课程章节成功 (共 %d 个)", len(chapterOutline.Knowledge)))
@@ -132,7 +133,7 @@ func (activity *XXTActivity) scanNode(ctx context.Context, session *workerSessio
 	if err != nil {
 		return nil, fmt.Errorf("拉取卡片信息失败: %w", err)
 	}
-	mediaPoints, chapterWorkPoints, documentPoints, hyperlinkPoints, livePoints, _ := parsePointsAction(fetchCards)
+	mediaPoints, chapterWorkPoints, hyperlinkPoints, livePoints, _ := parsePointsAction(fetchCards)
 	for _, mediaPoint := range mediaPoints {
 		if err := ctx.Err(); err != nil {
 			return units, err
@@ -152,29 +153,6 @@ func (activity *XXTActivity) scanNode(ctx context.Context, session *workerSessio
 			Meta: meta,
 			Run: func(ctx context.Context, worker *workerSession) error {
 				return activity.runMediaTask(ctx, worker, meta, *course, knowledge, selectedPoint, classID, taskPrefetch{})
-			},
-		})
-	}
-
-	for _, documentPoint := range documentPoints {
-		selectedPoint := documentPoint
-		itemKind := "document"
-		if selectedPoint.Type == xuexitongApi.InsertReadV2 {
-			itemKind = "reading"
-		}
-		meta := taskMeta{
-			ItemID:         coursepkg.TaskPointID(course.Key, itemKind, selectedPoint.KnowledgeID, selectedPoint.CardIndex, selectedPoint.ObjectID, selectedPoint.JobID, selectedPoint.Title),
-			CourseName:     course.CourseName,
-			KnowledgeLabel: knowledge.Label,
-			KnowledgeName:  knowledge.Name,
-			Kind:           "文档",
-			Title:          selectedPoint.Title,
-		}
-		units = append(units, taskUnit{
-
-			Meta: meta,
-			Run: func(ctx context.Context, worker *workerSession) error {
-				return activity.runDocumentTask(ctx, worker, meta, *course, knowledge, selectedPoint, classID, courseID)
 			},
 		})
 	}
