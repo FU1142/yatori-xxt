@@ -177,14 +177,12 @@ func applyInputStyle(in *textinput.Model, focused bool) {
 		in.PromptStyle = lipgloss.NewStyle().Foreground(colorPrimary).Background(colorSurfaceHi).Bold(true)
 		in.TextStyle = lipgloss.NewStyle().Foreground(colorTextStrong).Background(colorSurfaceHi).Bold(true)
 		in.PlaceholderStyle = lipgloss.NewStyle().Foreground(colorMuted).Background(colorSurfaceHi)
-		in.Cursor.Style = lipgloss.NewStyle().Foreground(colorDarkText).Background(colorPrimary).Bold(true)
 		in.Cursor.TextStyle = in.TextStyle
 		return
 	}
 	in.PromptStyle = lipgloss.NewStyle().Foreground(colorBorder).Background(colorSurface)
 	in.TextStyle = lipgloss.NewStyle().Foreground(colorText).Background(colorSurface)
 	in.PlaceholderStyle = lipgloss.NewStyle().Foreground(colorSubtle).Background(colorSurface)
-	in.Cursor.Style = lipgloss.NewStyle().Foreground(colorMuted).Background(colorSurface)
 	in.Cursor.TextStyle = in.TextStyle
 }
 

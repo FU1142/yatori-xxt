@@ -169,7 +169,7 @@ func (m *appModel) openLoginModal(mode loginMode) tea.Cmd {
 	m.loginPhoneIn.SetValue("")
 	m.loginSMSCodeIn.SetValue("")
 	m.prepareLoginInputs(mode)
-	return tea.Batch(textinput.Blink, m.startQRLoginCmd())
+	return m.startQRLoginCmd()
 }
 
 func (m *appModel) setLoginMode(mode loginMode) tea.Cmd {
@@ -177,7 +177,7 @@ func (m *appModel) setLoginMode(mode loginMode) tea.Cmd {
 		return nil
 	}
 	m.prepareLoginInputs(mode)
-	return textinput.Blink
+	return nil
 }
 
 func (m *appModel) cancelQR() {
@@ -208,7 +208,7 @@ func (m *appModel) focusLoginInput(index int) tea.Cmd {
 	fields[m.loginFocus].Blur()
 	m.loginFocus = index
 	fields[index].Focus()
-	return textinput.Blink
+	return nil
 }
 
 func (m *appModel) updateLoginForm(msg tea.KeyMsg, isModal bool) (tea.Model, tea.Cmd) {
@@ -604,7 +604,7 @@ func (m *appModel) openDeleteModal(acc model.AccountPO) tea.Cmd {
 	m.deleteError = ""
 	m.deleteInput.SetValue("")
 	m.deleteInput.Focus()
-	return textinput.Blink
+	return nil
 }
 
 func (m *appModel) updateDelete(msg tea.KeyMsg) tea.Cmd {

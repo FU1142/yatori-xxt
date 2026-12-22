@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/charmbracelet/bubbles/cursor"
 	"github.com/charmbracelet/bubbles/spinner"
 	"github.com/charmbracelet/bubbles/textinput"
 	tea "github.com/charmbracelet/bubbletea"
@@ -134,6 +135,7 @@ type loginForm struct {
 
 func newInput(placeholder string, limit, width int, secret bool) textinput.Model {
 	in := textinput.New()
+	in.Cursor.SetMode(cursor.CursorHide)
 	in.Placeholder, in.CharLimit, in.Width = placeholder, limit, width
 	in.Prompt = "│ "
 	if secret {
@@ -198,7 +200,7 @@ func (m *appModel) activeAccount() (model.AccountPO, bool) {
 
 func (m *appModel) Init() tea.Cmd {
 	if m.modal == modalLogin {
-		return tea.Batch(m.spinner.Tick, textinput.Blink, m.startQRLoginCmd())
+		return tea.Batch(m.spinner.Tick, m.startQRLoginCmd())
 	}
 	return tea.Batch(m.spinner.Tick, m.loadCatalog(false))
 }
