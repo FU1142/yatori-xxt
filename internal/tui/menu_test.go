@@ -216,7 +216,7 @@ func TestSettingsFormSQLite(t *testing.T) {
 		m := newAppModel(t.Context(), c)
 		m.openSettings()
 		m.fields[0].SetValue("0")
-		m.Update(tea.KeyMsg{Type: tea.KeyCtrlS})
+		press(m, "enter")
 		if m.modal != modalSettings || m.notice == "" || c.settings.WorkerCount != 3 {
 			t.Fatal("invalid worker count saved")
 		}
@@ -225,7 +225,7 @@ func TestSettingsFormSQLite(t *testing.T) {
 		if strings.Contains(m.View(), "key-do-not-show") || !strings.Contains(m.View(), "Responses") {
 			t.Fatal("AI form not masked or wrong protocol")
 		}
-		m.Update(tea.KeyMsg{Type: tea.KeyCtrlS})
+		press(m, "enter")
 		if m.modal != modalNone {
 			t.Fatal(m.notice)
 		}
@@ -429,7 +429,7 @@ func TestSingleBatchLiveLogsAndFailures(t *testing.T) {
 			t.Error("wrong course selection")
 		}
 		log("实时日志 token=secret-val")
-		progress(activity.ProgressUpdate{CourseKey: "a", CurrentCourse: "高等数学", CurrentTitle: "第一讲"})
+		progress(activity.ProgressUpdate{WorkerID: 1, Message: "进行中", CourseKey: "a", CurrentCourse: "高等数学", CurrentTitle: "第一讲"})
 		select {
 		case <-ctx.Done():
 		case <-release:
@@ -626,5 +626,68 @@ func TestPrefetchSharesSelectedDetailAndIgnoresStaleResults(t *testing.T) {
 	m.resetCourses()
 	if ctx.Err() != context.Canceled || m.courseMessage(next()) != nil || len(m.courseStats) != 0 {
 		t.Fatal("refresh retained stale prefetch")
+	}
+}
+
+func TestConcurrentCourseLanes(t *testing.T) {
+	m := sampleModel(t)
+	m.width, m.height = 90, 24
+	b := &batchView{kindKey: config.TaskKindTaskPoints, total: 4, progress: map[string]activity.ProgressUpdate{}}
+	m.batch = b
+	m.Update(logLine("正在读取章节"))
+	a := activity.ProgressUpdate{WorkerID: 1, Message: "进行中", CourseKey: "a", CurrentCourse: "数学", CurrentTitle: "第一讲", CompletedUnits: 2, TotalUnits: 5}
+	c := activity.ProgressUpdate{WorkerID: 2, Message: "进行中", CourseKey: "b", CurrentCourse: "物理", CurrentTitle: "力学", CompletedUnits: 1, FailedUnits: 1, TotalUnits: 8}
+	m.Update(a)
+	m.Update(c)
+	m.Update(a)
+	view := m.View()
+
+	for _, want := range []string{"并发 2/3", "数学", "第一讲", "2/5", "物理", "力学", "2/8", "正在读取章节"} {
+		if !strings.Contains(view, want) {
+			t.Fatal(view)
+		}
+	}
+	if strings.Count(view, "▶") != 2 {
+		t.Fatal(view)
+	}
+	a.CourseFinished = true
+	m.Update(a)
+	m.Update(activity.ProgressUpdate{WorkerID: 1, Message: "进行中", CourseKey: "c", CurrentCourse: "化学"})
+	m.Update(activity.ProgressUpdate{WorkerID: 3, Message: "进行中", CourseKey: "d", CurrentCourse: "历史"})
+	if b.lanes[0].CourseKey != "c" || b.lanes[1].CourseKey != "b" || b.lanes[2].CourseKey != "d" {
+		t.Fatal(b.lanes)
+	}
+	for _, size := range [][2]int{{34, 12}, {48, 16}, {80, 24}} {
+		m.Update(tea.WindowSizeMsg{Width: size[0], Height: size[1]})
+		view = m.View()
+		if lipgloss.Width(view) != size[0] || lipgloss.Height(view) != size[1] || !strings.Contains(view, "正在读取章节") {
+			t.Fatal(view)
+		}
+	}
+	m.Update(activity.RunSummary{Err: context.Canceled, CompletedCourses: 1})
+	if !strings.Contains(m.View(), "已取消") || strings.Contains(m.View(), "进行中") {
+		t.Fatal(m.View())
+	}
+}
+
+func TestSameCourseWorkerLanes(t *testing.T) {
+	m := sampleModel(t)
+	m.width, m.height = 90, 24
+	m.batch = &batchView{kindKey: config.TaskKindTaskPoints, total: 1, progress: map[string]activity.ProgressUpdate{}}
+	p := activity.ProgressUpdate{CourseKey: "a", CurrentCourse: "数学", TotalUnits: 10, CompletedUnits: 2, WorkerID: 1, CurrentTitle: "第一讲", Message: "进行中"}
+	m.Update(p)
+	p.WorkerID, p.CurrentTitle = 2, "第二讲"
+	m.Update(p)
+	view := m.View()
+	for _, want := range []string{"第一讲", "第二讲", "并发 2/3", "待开始 0", "完成 2"} {
+		if !strings.Contains(view, want) {
+			t.Fatal(view)
+		}
+	}
+	p.Message, p.CompletedUnits = "已完成", 3
+	m.Update(p)
+	view = m.View()
+	if !strings.Contains(view, "3/10") || !strings.Contains(view, "第一讲") || strings.Contains(view, "第二讲") {
+		t.Fatal(view)
 	}
 }

@@ -10,28 +10,19 @@ import (
 	"net/http"
 	"regexp"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/PuerkitoBio/goquery"
 	"github.com/yatori-dev/yatori-xxt/internal/xxtcore/question"
 )
 
-var (
-	studentNameRegex = regexp.MustCompile(`"studentName"\s*:\s*"([^"]+)"`)
-	courseLocks      sync.Map
-)
+var studentNameRegex = regexp.MustCompile(`"studentName"\s*:\s*"([^"]+)"`)
 
 func (cache *Session) AnswerWithAI(classId, courseId, cpi string, aiChatMessages question.AIChatMessages) (string, error) {
 	return cache.AnswerWithAIContext(context.Background(), classId, courseId, cpi, aiChatMessages)
 }
 
 func (cache *Session) AnswerWithAIContext(ctx context.Context, classId, courseId, cpi string, aiChatMessages question.AIChatMessages) (string, error) {
-	unlock, err := lockAICourse(ctx, courseId)
-	if err != nil {
-		return "", err
-	}
-	defer unlock()
 	informHtml, err := cache.xxtAiInformAPIContext(ctx, classId, courseId, cpi, 1, nil)
 	if err != nil {
 		return "", fmt.Errorf("拉取学习通 AI 参数失败: %w", err)
@@ -75,21 +66,6 @@ func resolveAICourseID(pageCourseID, requestCourseID string) (string, error) {
 		return "", fmt.Errorf("学习通 AI 参数 courseId 不一致: 页面=%s 请求=%s", pageCourseID, requestCourseID)
 	}
 	return pageCourseID, nil
-}
-
-func lockAICourse(ctx context.Context, courseID string) (func(), error) {
-	semaphore, _ := courseLocks.LoadOrStore(courseID, make(chan struct{}, 1))
-	ch := semaphore.(chan struct{})
-	select {
-	case ch <- struct{}{}:
-		if err := ctx.Err(); err != nil {
-			<-ch
-			return nil, err
-		}
-		return func() { <-ch }, nil
-	case <-ctx.Done():
-		return nil, ctx.Err()
-	}
 }
 
 func (cache *Session) xxtAiInformAPIContext(ctx context.Context, clazzId, courseId, cpi string, retry int, lastErr error) (string, error) {

@@ -61,12 +61,6 @@ func TestChapterTestRestsAfterSuccessfulTaskPoint(t *testing.T) {
 	activity := &XXTActivity{}
 	sleepContextForChapterTest = func(_ context.Context, delay time.Duration) bool {
 		delays = append(delays, delay)
-		release, err := activity.acquireWorkExamSlot(context.Background())
-		if err != nil {
-			t.Errorf("acquire work/exam slot during rest: %v", err)
-			return false
-		}
-		release()
 		return true
 	}
 	stubChapterWorkQuestionActions()

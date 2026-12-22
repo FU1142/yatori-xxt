@@ -54,7 +54,9 @@ func (activity *XXTActivity) Run(ctx context.Context) RunSummary {
 		return RunSummary{Err: errors.New("没有匹配的待学习课程")}
 	}
 	results := make([]RunSummary, len(selected))
-	slots := make(chan struct{}, min(activity.Settings.WorkerCount, len(selected)))
+	limit := activity.Settings.ExecutionWorkers(activity.Batch.Kind)
+	activity.workers = newWorkerPool(limit)
+	slots := make(chan struct{}, min(limit, len(selected)))
 	var wg sync.WaitGroup
 loop:
 	for i := range selected {
@@ -94,7 +96,18 @@ loop:
 }
 
 func (activity *XXTActivity) runCourse(ctx context.Context, c *aggregation.Course) (result RunSummary) {
-	progress := ProgressUpdate{CourseKey: c.Key, CurrentCourse: c.CourseName, Message: "进行中"}
+	var slot int
+	select {
+	case slot = <-activity.workers:
+	case <-ctx.Done():
+		return
+	}
+	defer func() {
+		if slot != 0 {
+			activity.workers <- slot
+		}
+	}()
+	progress := ProgressUpdate{WorkerID: slot, CourseKey: c.Key, CurrentCourse: c.CourseName, Message: "进行中"}
 	fail := func(reason string) {
 		line := fmt.Sprintf("[%s] %s", c.CourseName, reason)
 		result.Failures = append(result.Failures, line)
@@ -117,6 +130,7 @@ func (activity *XXTActivity) runCourse(ctx context.Context, c *aggregation.Cours
 			result.CompletedCourses = 1
 			progress.Message = "已完成"
 		}
+		progress.WorkerID = slot
 		progress.CourseFinished = true
 		progress.TotalUnits = progress.CompletedUnits + progress.FailedUnits
 		activity.reportProgress(progress)
@@ -139,18 +153,21 @@ func (activity *XXTActivity) runCourse(ctx context.Context, c *aggregation.Cours
 		fail(err.Error())
 		return
 	}
-	if activity.courseWorkEnabled() || activity.examEnabled() {
-		release, err := activity.acquireWorkExamSlot(ctx)
-		if err != nil {
-			fail(err.Error())
-			return
-		}
-		defer release()
+	release := func() {
+		progress.WorkerID = slot
+		progress.Message = "已就绪"
+		activity.reportProgress(progress)
+		activity.workers <- slot
+		slot = 0
 	}
 	var scan scanResult
 	switch activity.Batch.Kind {
 	case config.TaskKindTaskPoints:
+		session.releaseScan = release
 		scan, err = activity.scanCourse(ctx, session, c)
+		if slot != 0 {
+			release()
+		}
 	case config.TaskKindWorks:
 		scan, err = activity.listWorks(ctx, session, c)
 	case config.TaskKindExams:
@@ -186,23 +203,42 @@ func (activity *XXTActivity) runCourse(ctx context.Context, c *aggregation.Cours
 		}
 	}
 	progress.TotalUnits = len(units) + progress.FailedUnits
-	for _, unit := range units {
-		if ctx.Err() != nil {
-			return
+	var mu sync.Mutex
+	run := func(i, id int, worker *workerSession) {
+		unit := units[i]
+		update := func(message string) {
+			progress.WorkerID = id
+			progress.CurrentKind = unit.Meta.Kind
+			progress.CurrentTitle = unit.Meta.Title
+			progress.CurrentChapter = strings.TrimSpace(unit.Meta.KnowledgeLabel + " " + unit.Meta.KnowledgeName)
+			progress.Message = message
+			activity.reportProgress(progress)
 		}
-		progress.CurrentKind = unit.Meta.Kind
-		progress.CurrentTitle = unit.Meta.Title
-		progress.CurrentChapter = strings.TrimSpace(unit.Meta.KnowledgeLabel + " " + unit.Meta.KnowledgeName)
-		progress.Message = "进行中"
-		activity.reportProgress(progress)
-		if err := activity.runUnit(ctx, session, unit); err != nil {
+		mu.Lock()
+		update("进行中")
+		mu.Unlock()
+		err := activity.runUnit(ctx, worker, unit)
+		mu.Lock()
+		defer mu.Unlock()
+		if err != nil {
 			fail(fmt.Sprintf("%s %s: %v", unit.Meta.Kind, unit.Meta.Title, err))
-			progress.Message = "失败"
+			update("失败")
 		} else {
 			progress.CompletedUnits++
-			progress.Message = "已完成"
+			update("已完成")
 		}
-		activity.reportProgress(progress)
+	}
+	if activity.chapterTestEnabled() {
+		activity.workers.each(ctx, len(units), func(i, id int) {
+			run(i, id, &workerSession{remoteSession: session.remoteSession.Clone()})
+		})
+	} else {
+		for i := range units {
+			if ctx.Err() != nil {
+				break
+			}
+			run(i, slot, session)
+		}
 	}
 	return
 }
@@ -216,4 +252,32 @@ func (activity *XXTActivity) runUnit(ctx context.Context, worker *workerSession,
 	ctx = aggregation.WithOCRErrorLogger(ctx, func(err error) { activity.log(activity.taskPrefix(unit.Meta) + ": " + err.Error()) })
 	ctx = aggregation.WithOCRResultLogger(ctx, func(value string) { activity.log(activity.taskPrefix(unit.Meta) + " " + value) })
 	return unit.Run(ctx, worker)
+}
+
+type workerPool chan int
+
+func newWorkerPool(size int) workerPool {
+	pool := make(workerPool, size)
+	for i := 1; i <= size; i++ {
+		pool <- i
+	}
+	return pool
+}
+
+func (pool workerPool) each(ctx context.Context, count int, run func(int, int)) {
+	var wg sync.WaitGroup
+	defer wg.Wait()
+	for i := range count {
+		select {
+		case <-ctx.Done():
+			return
+		case id := <-pool:
+			wg.Go(func() {
+				defer func() { pool <- id }()
+				if ctx.Err() == nil {
+					run(i, id)
+				}
+			})
+		}
+	}
 }

@@ -48,3 +48,10 @@ func (custom Batch) ValidateSubmitStrategies() error {
 	}
 	return nil
 }
+
+func (cfg AppConfig) ExecutionWorkers(kind string) int {
+	if kind == TaskKindTaskPoints {
+		return cfg.WorkerCount
+	}
+	return 1
+}

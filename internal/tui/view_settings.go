@@ -49,7 +49,7 @@ func (m *appModel) updateSettings(msg tea.KeyMsg) tea.Cmd {
 	case "esc":
 		m.modal = modalNone
 		m.settingsForm = settingsForm{}
-	case "ctrl+s":
+	case "enter":
 		val := func(i int) string { return strings.TrimSpace(m.fields[i].Value()) }
 		n, err := strconv.Atoi(val(0))
 		if err != nil {
@@ -65,7 +65,7 @@ func (m *appModel) updateSettings(msg tea.KeyMsg) tea.Cmd {
 		m.modal = modalNone
 		m.settingsForm = settingsForm{}
 		m.notice = "已保存"
-	case "tab", "down", "up", "shift+tab", "enter":
+	case "tab", "down", "up", "shift+tab":
 		if m.field < len(m.fields) {
 			m.fields[m.field].Blur()
 		}
@@ -99,7 +99,7 @@ func (m *appModel) settingsView() (string, []string) {
 	if m.contentHeight() >= 11 {
 		lines = append(lines, stylePanelTitle.Render("全局设置"), styleHeaderRule.Render(strings.Repeat("─", inner)))
 	}
-	for i, name := range []string{"课程并发", "题库 URL", "AI 地址", "AI 密钥", "AI 模型", "AI 协议"} {
+	for i, name := range []string{"任务并发", "题库 URL", "AI 地址", "AI 密钥", "AI 模型", "AI 协议"} {
 		focused := i == m.field
 		var label string
 		if focused {
@@ -134,7 +134,7 @@ func (m *appModel) settingsView() (string, []string) {
 		lines = append(lines, label+value)
 	}
 	return stylePanelFocused.Width(w - 2).Render(strings.Join(lines, "\n")), []string{
-		keyHint("Ctrl+S", "保存"),
+		keyHint("Enter", "保存"),
 		keyHint("Esc", "取消"),
 		keyHint("↑↓", "移动"),
 		keyHint("←→", "切换协议"),

@@ -56,6 +56,7 @@ func (activity *XXTActivity) defaultScanCourse(ctx context.Context, session *wor
 		return result, fmt.Errorf("获取章节任务点状态失败: %w", err)
 	}
 
+	session.releaseScan()
 	return activity.scanChapters(ctx, session, course, chapterProgress, nodes, key, courseID)
 }
 
@@ -69,32 +70,49 @@ func (activity *XXTActivity) scanChapters(ctx context.Context, session *workerSe
 			}
 		}
 	}
+	var indices []int
 	for index, nodeID := range nodes {
-		if err := ctx.Err(); err != nil {
-			return result, err
-		}
 		ch := chapters.Knowledge[index]
 		if target != nil {
 			if !slices.Contains(target.ChapterIDs, nodeID) {
 				continue
 			}
-		} else if ch.PointTotal == ch.PointFinished {
-			if ch.PointTotal == 0 {
-				if err := aggregation.OpenChapterContext(ctx, session.remoteSession, strconv.Itoa(courseID), strconv.Itoa(key), strconv.Itoa(nodeID), strconv.Itoa(course.Cpi)); err != nil {
-					result.failures = append(result.failures, fmt.Sprintf("%s %s: %v", ch.Label, ch.Name, err))
-				}
-			}
+		} else if ch.PointTotal > 0 && ch.PointTotal == ch.PointFinished {
 			continue
 		}
-		units, err := activity.scanNode(ctx, session, course, chapters, nodes, index, key, courseID)
-		result.units = append(result.units, units...)
-		if err != nil {
-			result.failures = append(result.failures, fmt.Sprintf("%s %s: %v", ch.Label, ch.Name, err))
-		} else if target == nil && len(units) == 0 && ch.PointTotal > ch.PointFinished {
-			result.failures = append(result.failures, fmt.Sprintf("%s %s: 未找到可执行项目", ch.Label, ch.Name))
-		}
+		indices = append(indices, index)
 	}
-	return result, nil
+	parts := make([]scanResult, len(indices))
+	activity.workers.each(ctx, len(indices), func(i, id int) {
+		index := indices[i]
+		ch := chapters.Knowledge[index]
+		p := ProgressUpdate{WorkerID: id, CourseKey: course.Key, CurrentCourse: course.CourseName, CurrentChapter: ch.Label + " " + ch.Name, CurrentTitle: "扫描章节", Message: "进行中"}
+		activity.reportProgress(p)
+		defer func() {
+			if r := recover(); r != nil {
+				parts[i].failures = append(parts[i].failures, fmt.Sprintf("%s %s: 章节扫描异常: %v", ch.Label, ch.Name, r))
+			}
+			p.Message = "已就绪"
+			activity.reportProgress(p)
+		}()
+		worker := &workerSession{remoteSession: session.remoteSession.Clone()}
+		var err error
+		if target == nil && ch.PointTotal == 0 {
+			err = aggregation.OpenChapterContext(ctx, worker.remoteSession, strconv.Itoa(courseID), strconv.Itoa(key), strconv.Itoa(nodes[index]), strconv.Itoa(course.Cpi))
+		} else {
+			parts[i].units, err = activity.scanNode(ctx, worker, course, chapters, nodes, index, key, courseID)
+		}
+		if err != nil {
+			parts[i].failures = append(parts[i].failures, fmt.Sprintf("%s %s: %v", ch.Label, ch.Name, err))
+		} else if target == nil && len(parts[i].units) == 0 && ch.PointTotal > ch.PointFinished {
+			parts[i].failures = append(parts[i].failures, fmt.Sprintf("%s %s: 未找到可执行项目", ch.Label, ch.Name))
+		}
+	})
+	for _, part := range parts {
+		result.units = append(result.units, part.units...)
+		result.failures = append(result.failures, part.failures...)
+	}
+	return result, ctx.Err()
 }
 
 func safePullCourseChapterContext(ctx context.Context, remoteSession *xuexitongApi.Session, cpi, key int) (chapters aggregation.ChapterList, ok bool, err error) {

@@ -27,12 +27,13 @@ type XXTActivity struct {
 	pullCourses         func(context.Context) ([]aggregation.Course, error)
 	scanCourse          func(context.Context, *workerSession, *aggregation.Course) (scanResult, error)
 
-	courseUserID     string
-	workExamSlotOnce sync.Once
-	workExamSlot     chan struct{}
+	courseUserID string
+	eventsMu     sync.Mutex
+	workers      workerPool
 }
 
 type workerSession struct {
+	releaseScan   func()
 	remoteSession *xuexitongApi.Session
 }
 
@@ -49,6 +50,7 @@ type RunSummary struct {
 }
 
 type ProgressUpdate struct {
+	WorkerID                                                                     int
 	CourseKey, CurrentCourse, CurrentChapter, CurrentKind, CurrentTitle, Message string
 	TotalUnits, CompletedUnits, FailedUnits                                      int
 	CourseFinished                                                               bool
@@ -106,6 +108,8 @@ func (activity *XXTActivity) ensureDefaults() {
 
 func (activity *XXTActivity) log(message string) {
 	if activity.logf != nil {
+		activity.eventsMu.Lock()
+		defer activity.eventsMu.Unlock()
 		activity.logf(message)
 	}
 }
@@ -118,6 +122,8 @@ func (activity *XXTActivity) reportProgress(update ProgressUpdate) {
 	if activity.progressf == nil {
 		return
 	}
+	activity.eventsMu.Lock()
+	defer activity.eventsMu.Unlock()
 	activity.progressf(update)
 }
 
@@ -197,14 +203,4 @@ func (activity *XXTActivity) defaultPullCourses(ctx context.Context) ([]aggregat
 	}
 	activity.courseUserID = courseUserID
 	return courses, nil
-}
-
-func (activity *XXTActivity) acquireWorkExamSlot(ctx context.Context) (func(), error) {
-	activity.workExamSlotOnce.Do(func() { activity.workExamSlot = make(chan struct{}, 1) })
-	select {
-	case activity.workExamSlot <- struct{}{}:
-		return func() { <-activity.workExamSlot }, nil
-	case <-ctx.Done():
-		return nil, ctx.Err()
-	}
 }

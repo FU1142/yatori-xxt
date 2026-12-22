@@ -176,7 +176,7 @@ func TestChapterScanKeepsGoingAfterFailureAndRestrictsTargets(t *testing.T) {
 		}
 		return nil, nil, errors.New("章节未开放")
 	}
-	act := &XXTActivity{Batch: testBatch()}
+	act := &XXTActivity{Batch: testBatch(), workers: newWorkerPool(1)}
 	chapters := aggregation.ChapterList{Knowledge: []aggregation.KnowledgeItem{{ID: 1, Name: "第一章", PointTotal: 1}, {ID: 2, Name: "第二章", PointTotal: 1}}}
 	scan := func() scanResult {
 		result, err := act.scanChapters(t.Context(), &workerSession{}, &aggregation.Course{}, chapters, []int{1, 2}, 1, 1)
@@ -416,6 +416,7 @@ func TestBatchRetainsOnlyRequestedUnitsAndNeverReplaysUnknownWrites(t *testing.T
 		return scan, nil
 	})
 	act.Batch.Target = &config.TaskTarget{ClassID: "course-0", ItemIDs: []string{"unknown", "panic", "ok", "missing"}, ChapterIDs: []int{101}}
+	act.Settings.WorkerCount = 1
 	var progress []ProgressUpdate
 	act.SetProgressReporter(func(update ProgressUpdate) { progress = append(progress, update) })
 	result := act.Run(context.Background())
@@ -427,7 +428,7 @@ func TestBatchRetainsOnlyRequestedUnitsAndNeverReplaysUnknownWrites(t *testing.T
 		t.Fatalf("last=%+v", last)
 	}
 	for _, u := range progress {
-		if u.Message != "失败" && u.Message != "已完成" && u.Message != "进行中" {
+		if u.Message != "已就绪" && u.Message != "失败" && u.Message != "已完成" && u.Message != "进行中" {
 			t.Fatalf("unexpected status=%+v", u)
 		}
 	}
@@ -463,5 +464,127 @@ func TestBatchCancellationPreventsNextCourse(t *testing.T) {
 	act.Settings.WorkerCount = 1
 	if result := act.Run(ctx); calls != 1 || !errors.Is(result.Err, context.Canceled) {
 		t.Fatalf("calls=%d result=%+v", calls, result)
+	}
+}
+
+func TestSharedTaskWorkers(t *testing.T) {
+	for _, tc := range []struct{ courses, workers int }{{1, 32}, {3, 8}, {4, 1}} {
+		t.Run(fmt.Sprintf("%d-courses-%d-workers", tc.courses, tc.workers), func(t *testing.T) {
+			gate := make(chan struct{})
+			entered := make(chan *xuexitongApi.Session, tc.courses*100)
+			var active, peak atomic.Int32
+			act := batchForTest(t, tc.courses, func(c *aggregation.Course) (scanResult, error) {
+				var scan scanResult
+				for i := range 100 {
+					scan.units = append(scan.units, taskUnit{Meta: taskMeta{ItemID: fmt.Sprint(i)}, Run: func(ctx context.Context, w *workerSession) error {
+						n := active.Add(1)
+						defer active.Add(-1)
+						for old := peak.Load(); old < n && !peak.CompareAndSwap(old, n); old = peak.Load() {
+						}
+						entered <- w.remoteSession
+						<-gate
+						return nil
+					}})
+				}
+				return scan, nil
+			})
+			act.createWorkerSession = func(context.Context, *aggregation.Course) (*workerSession, error) {
+				return &workerSession{remoteSession: &xuexitongApi.Session{UserID: "one"}}, nil
+			}
+			act.Settings.WorkerCount = tc.workers
+			result := make(chan RunSummary, 1)
+			go func() { result <- act.Run(t.Context()) }()
+			seen := map[*xuexitongApi.Session]bool{}
+			timeout := time.After(3 * time.Second)
+			for range tc.workers {
+				select {
+				case session := <-entered:
+					if session == nil || session.UserID != "one" || seen[session] {
+						t.Error("worker session was not isolated")
+					}
+					seen[session] = true
+				case <-timeout:
+					close(gate)
+					t.Fatalf("only %d workers entered", len(seen))
+				}
+			}
+			close(gate)
+			r := <-result
+			t.Logf("peak=%d completed=%d", peak.Load(), r.CompletedUnits)
+			if int(peak.Load()) != tc.workers || r.CompletedUnits != tc.courses*100 || r.CompletedCourses != tc.courses || r.Err != nil {
+				t.Fatal(r)
+			}
+		})
+	}
+}
+
+func TestParallelChapterScan(t *testing.T) {
+	restoreScanActions(t)
+	gate := make(chan struct{})
+	entered := make(chan int, 2)
+	chapterFetchCardsAction = func(_ *xuexitongApi.Session, _ *aggregation.ChapterList, _ []int, index, courseID, classID, cpi int) ([]aggregation.Card, []xuexitongApi.Point, error) {
+		entered <- index
+		<-gate
+		return nil, nil, fmt.Errorf("node-%d", index)
+	}
+	act := &XXTActivity{workers: newWorkerPool(2), Batch: testBatch()}
+	chapters := aggregation.ChapterList{Knowledge: []aggregation.KnowledgeItem{{PointTotal: 1}, {PointTotal: 1}}}
+	done := make(chan scanResult, 1)
+	go func() {
+		r, err := act.scanChapters(t.Context(), &workerSession{}, &aggregation.Course{}, chapters, []int{1, 2}, 1, 1)
+		if err != nil {
+			t.Error(err)
+		}
+		done <- r
+	}()
+	for range 2 {
+		select {
+		case <-entered:
+		case <-time.After(2 * time.Second):
+			close(gate)
+			<-done
+			t.Fatal("chapters serialized")
+		}
+	}
+	close(gate)
+	r := <-done
+	if len(r.failures) != 2 || !strings.Contains(r.failures[0], "node-0") || !strings.Contains(r.failures[1], "node-1") {
+		t.Fatal(r)
+	}
+}
+
+func TestEncRecoveryBoundaries(t *testing.T) {
+	old := loginForEncRecovery
+	t.Cleanup(func() { loginForEncRecovery = old })
+	for _, tc := range []struct {
+		name                    string
+		reject                  error
+		successAfter, wantLogin int
+	}{
+		{"recover", xuexitongApi.ErrEncRejected, 1, 1},
+		{"bounded", xuexitongApi.ErrEncRejected, 3, 2},
+		{"unknown", errors.Join(xuexitongApi.ErrEncRejected, xuexitongApi.ErrRemoteWriteOutcomeUnknown), 1, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			worker := &workerSession{remoteSession: &xuexitongApi.Session{Password: "test", UserID: "one"}}
+			logins, writes, retries := 0, 0, 0
+			loginForEncRecovery = func(ctx context.Context, fresh *xuexitongApi.Session) error {
+				if fresh == worker.remoteSession || fresh.UserID != "one" {
+					t.Fatal("wrong session")
+				}
+				logins++
+				return nil
+			}
+			_, err := retryEncWrite(t.Context(), &retries, func() (string, error) {
+				writes++
+				if writes <= tc.successAfter {
+					return "", tc.reject
+				}
+				return "ok", nil
+			}, func() error { return reloginAfterEncError(t.Context(), worker) })
+			if logins != tc.wantLogin || writes != tc.wantLogin+1 || (err == nil) != (tc.successAfter == tc.wantLogin) {
+				t.Fatalf("writes=%d logins=%d err=%v", writes, logins, err)
+			}
+		})
 	}
 }

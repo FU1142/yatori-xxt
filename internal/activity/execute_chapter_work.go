@@ -18,16 +18,6 @@ import (
 var errIncompleteChapterWorkAnswer = errors.New("章节测试答案不完整")
 
 func (activity *XXTActivity) runChapterWorkTask(ctx context.Context, session *workerSession, meta taskMeta, course aggregation.Course, workPoint xuexitongApi.WorkPoint, prefetch taskPrefetch) error {
-	release, err := activity.acquireWorkExamSlot(ctx)
-	if err != nil {
-		return err
-	}
-	slotHeld := true
-	defer func() {
-		if slotHeld {
-			release()
-		}
-	}()
 	mobileCard := prefetch.Card
 	if mobileCard == nil {
 		var err error
@@ -77,8 +67,6 @@ func (activity *XXTActivity) runChapterWorkTask(ctx context.Context, session *wo
 	}
 	if reportErr == nil {
 		activity.log(activity.taskPrefix(meta) + " " + actionName + "结果: " + summarizeRemoteResponse(submissionResponse, nil))
-		release()
-		slotHeld = false
 		sleepContextForChapterTest(ctx, randomDelay(10, 30))
 		return nil
 	}
