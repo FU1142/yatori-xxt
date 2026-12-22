@@ -12,10 +12,6 @@
 
 ## 与上游的差异
 
-> [!WARNING]
->
-> **本项目尚未完成，部分功能仍在开发中（PR Welcome）**
-
 | 功能/特性 | yatori-go-console | yatori-xxt |
 | --- | --- | --- |
 | 多平台支持 | ✅ | ❌ |
@@ -62,33 +58,28 @@
 
 ## CLI 命令
 
-```text
+```bash
 yatori-xxt help
 
-# 列出账号
-yatori-xxt account list
-# 新增账号
-yatori-xxt account add --username <账号> --password-stdin
-# 删除账号
-yatori-xxt account delete --id <账号 ID>
+# 账号
+yatori-xxt account list                                    # 列出账号
+yatori-xxt account add --username <账号> --password-stdin  # 新增账号
+yatori-xxt account delete --id <账号 ID>                   # 删除账号
 
-# 列出课程
-yatori-xxt courses list --account <账号 ID>
-# 查询课程详情
-yatori-xxt courses detail --account <账号 ID> --course <课程 key>
+# 课程
+yatori-xxt courses list --account <账号 ID>                      # 列出课程
+yatori-xxt courses detail --account <账号 ID> --course <课程 key> # 查询课程详情
 
-# 列出任务
-yatori-xxt tasks list --account <账号 ID> [--course <课程 key>] [--pending-only]
-# 列出截止时间
-yatori-xxt tasks deadlines --account <账号 ID> [--course <课程 key>]
+# 任务
+yatori-xxt tasks list --account <账号 ID> [--course <课程 key>] [--pending-only] # 列出任务
+yatori-xxt tasks deadlines --account <账号 ID> [--course <课程 key>]             # 列出截止时间
 
-# 显示配置
-yatori-xxt config show
-# 设置配置参数
-yatori-xxt config set [配置参数]
+# 配置
+yatori-xxt config show            # 显示配置
+yatori-xxt config set [配置参数]  # 设置配置参数
 
-# 执行任务
-yatori-xxt run --account <账号 ID> --kind <类型> --course <课程 key> [--item <任务 ID>] [--chapter <章节 ID>] [--save-only]
+# 执行
+yatori-xxt run --account <账号 ID> --kind <类型> --course <课程 key> [--item <任务 ID>] [--chapter <章节 ID>] [--save-only] # 执行任务
 ```
 
 ## GPL-3.0 License
