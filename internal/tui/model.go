@@ -9,6 +9,7 @@ import (
 	"regexp"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/charmbracelet/bubbles/spinner"
 	"github.com/charmbracelet/bubbles/textinput"
@@ -80,6 +81,10 @@ type (
 		phone   string
 		err     error
 	}
+	smsCooldownMsg struct {
+		gen   int
+		phone string
+	}
 )
 
 type appModel struct {
@@ -99,25 +104,26 @@ type appModel struct {
 }
 
 type loginForm struct {
-	loginMode       loginMode
-	loginAccountIn  textinput.Model
-	loginPasswordIn textinput.Model
-	loginPhoneIn    textinput.Model
-	loginSMSCodeIn  textinput.Model
-	loginFocus      int
-	loginBusy       bool
-	loginStatusText string
-	loginError      string
-	smsSession      *xxt.SMSLogin
-	smsSentPhone    string
-	qrSession       *xxt.QRLogin
-	qrASCII         string
-	qrStatus        string
-	qrError         string
-	qrLoading       bool
-	qrGen           int
-	qrCtx           context.Context
-	qrCancel        context.CancelFunc
+	loginMode        loginMode
+	loginAccountIn   textinput.Model
+	loginPasswordIn  textinput.Model
+	loginPhoneIn     textinput.Model
+	loginSMSCodeIn   textinput.Model
+	loginFocus       int
+	loginBusy        bool
+	loginStatusText  string
+	loginError       string
+	smsSession       *xxt.SMSLogin
+	smsSentPhone     string
+	smsCooldownUntil time.Time
+	qrSession        *xxt.QRLogin
+	qrASCII          string
+	qrStatus         string
+	qrError          string
+	qrLoading        bool
+	qrGen            int
+	qrCtx            context.Context
+	qrCancel         context.CancelFunc
 
 	deleteTarget model.AccountPO
 	deleteInput  textinput.Model
@@ -245,7 +251,7 @@ func (m *appModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, m.updateBatch(msg)
 	}
 	switch v := msg.(type) {
-	case loginResult, smsSentMsg, qrStartedMsg, qrPollMsg:
+	case loginResult, smsSentMsg, smsCooldownMsg, qrStartedMsg, qrPollMsg:
 		if m.modal == modalLogin {
 			return m, m.loginMessage(msg)
 		}

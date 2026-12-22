@@ -163,6 +163,7 @@ func (m *appModel) openLoginModal(mode loginMode) tea.Cmd {
 	m.loginStatusText = ""
 	m.smsSession = nil
 	m.smsSentPhone = ""
+	m.smsCooldownUntil = time.Time{}
 	m.loginAccountIn.SetValue("")
 	m.loginPasswordIn.SetValue("")
 	m.loginPhoneIn.SetValue("")
@@ -283,8 +284,13 @@ func (m *appModel) updateLoginForm(msg tea.KeyMsg, isModal bool) (tea.Model, tea
 			return m, nil
 		}
 		if m.loginFocus == 0 || m.smsSession == nil || m.smsSentPhone != phone {
+			if m.loginFocus == 0 {
+				if remaining := m.smsCooldownRemaining(phone); remaining > 0 {
+					m.loginError = fmt.Sprintf("请等待 %d 秒后再发送验证码", remaining)
+					return m, nil
+				}
+			}
 			m.loginError = ""
-			m.cancelQR()
 			m.loginBusy = true
 			m.loginStatusText = "正在发送短信验证码"
 			return m, m.sendSMSCmd(phone)
@@ -295,7 +301,6 @@ func (m *appModel) updateLoginForm(msg tea.KeyMsg, isModal bool) (tea.Model, tea
 			return m, nil
 		}
 		m.loginError = ""
-		m.cancelQR()
 		m.loginBusy = true
 		m.loginStatusText = "正在校验短信验证码"
 		return m, m.smsLoginCmd(m.smsSession, phone, code)
@@ -307,9 +312,27 @@ func (m *appModel) updateLoginForm(msg tea.KeyMsg, isModal bool) (tea.Model, tea
 }
 
 const (
-	defaultQRBoxW = 43
-	defaultQRBoxH = 22
+	defaultQRBoxW     = 43
+	defaultQRBoxH     = 22
+	smsResendInterval = 60 * time.Second
 )
+
+func (m *appModel) smsCooldownRemaining(phone string) int {
+	if phone == "" || phone != m.smsSentPhone || m.smsCooldownUntil.IsZero() {
+		return 0
+	}
+	remaining := time.Until(m.smsCooldownUntil)
+	if remaining <= 0 {
+		return 0
+	}
+	return int((remaining + time.Second - 1) / time.Second)
+}
+
+func (m *appModel) smsCooldownCmd(gen int, phone string) tea.Cmd {
+	return tea.Tick(time.Second, func(time.Time) tea.Msg {
+		return smsCooldownMsg{gen: gen, phone: phone}
+	})
+}
 
 func (m *appModel) renderLoginCard() string {
 	w := min(m.width-8, 38)
@@ -365,7 +388,9 @@ func (m *appModel) renderLoginCard() string {
 	case m.loginError != "":
 		lines = append(lines, styleDanger.Render(truncateDisplay(m.loginError, w)))
 	case m.loginMode == loginSMS:
-		if m.smsSentPhone != "" && m.smsSentPhone == m.loginPhoneIn.Value() {
+		if remaining := m.smsCooldownRemaining(m.loginPhoneIn.Value()); remaining > 0 {
+			lines = append(lines, styleMuted.Render(fmt.Sprintf("验证码已发送，请等待 %d 秒后再发送", remaining)))
+		} else if m.smsSentPhone != "" && m.smsSentPhone == m.loginPhoneIn.Value() {
 			lines = append(lines, styleSuccess.Render("验证码已发送"))
 		} else {
 			lines = append(lines, styleMuted.Render("回车发送验证码"))
@@ -556,9 +581,18 @@ func (m *appModel) loginMessage(message tea.Msg) tea.Cmd {
 			return nil
 		}
 		m.smsSession, m.smsSentPhone = msg.session, msg.phone
+		m.smsCooldownUntil = time.Now().Add(smsResendInterval)
 		m.loginStatusText = "验证码已发送"
 		m.loginSMSCodeIn.Reset()
-		return m.focusLoginInput(1)
+		return tea.Batch(m.focusLoginInput(1), m.smsCooldownCmd(msg.gen, msg.phone))
+	case smsCooldownMsg:
+		if msg.gen != m.loginGen || msg.phone != m.smsSentPhone || m.smsCooldownUntil.IsZero() {
+			return nil
+		}
+		if m.smsCooldownRemaining(msg.phone) > 0 {
+			return m.smsCooldownCmd(msg.gen, msg.phone)
+		}
+		m.smsCooldownUntil = time.Time{}
 	}
 	return nil
 }
