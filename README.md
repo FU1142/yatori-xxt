@@ -60,7 +60,7 @@
 | `run_batch` | `account_id`、`kind`、`course_keys`，可选 `item_ids`、`chapter_ids`、`save_only` | 执行学习任务 |
 
 
-### CLI 命令
+## CLI 命令
 
 ```text
 yatori-xxt help

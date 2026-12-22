@@ -357,14 +357,10 @@ func (m *appModel) View() string {
 
 func move(pos, count int, key string) int {
 	switch key {
-	case "up", "k":
+	case "up":
 		pos--
-	case "down", "j":
+	case "down":
 		pos++
-	case "home", "g":
-		pos = 0
-	case "end", "G":
-		pos = count - 1
 	}
 	return max(0, min(pos, count-1))
 }

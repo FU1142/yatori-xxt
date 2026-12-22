@@ -103,7 +103,7 @@ func (m *appModel) settingsView() (string, []string) {
 		focused := i == m.field
 		var label string
 		if focused {
-			label = styleAccent.Render("▸ " + padRight(name, 10))
+			label = styleAccent.Render("  " + padRight(name, 10))
 		} else {
 			label = styleMuted.Render("  " + padRight(name, 10))
 		}

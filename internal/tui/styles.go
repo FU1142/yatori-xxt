@@ -276,19 +276,6 @@ func panel(lines []string, focused bool, w, h int) string {
 	return style.Width(w - 2).Height(h - 2).Render(strings.Join(lines, "\n"))
 }
 
-func choice(selected bool, title string, width int) string {
-	if width <= 2 {
-		return truncateDisplay(title, width)
-	}
-	text := truncateDisplay(title, width-2)
-	if selected {
-		prefix := lipgloss.NewStyle().Foreground(colorPrimary).Background(colorPrimaryBg).Bold(true).Render("▸ ")
-		body := lipgloss.NewStyle().Foreground(colorTextStrong).Background(colorPrimaryBg).Bold(true).Render(padRight(text, width-2))
-		return prefix + body
-	}
-	return styleText.Render("  " + text)
-}
-
 type styledSpan struct {
 	text  string
 	fg    lipgloss.TerminalColor
@@ -318,11 +305,6 @@ func renderRow(selected bool, left, right []styledSpan, width int) string {
 		return st.Render(sp.text)
 	}
 	var lb, rb strings.Builder
-	if selected {
-		lb.WriteString(lipgloss.NewStyle().Foreground(colorPrimary).Background(colorPrimaryBg).Bold(true).Render("▸ "))
-	} else {
-		lb.WriteString("  ")
-	}
 	for _, sp := range left {
 		lb.WriteString(renderSpan(sp))
 	}

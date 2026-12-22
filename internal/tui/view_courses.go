@@ -185,12 +185,12 @@ func (m *appModel) updateCourses(msg tea.KeyMsg) tea.Cmd {
 				m.accountCursor = i
 			}
 		}
-	case ",":
+	case "enter":
+		m.openStart()
+	case "s":
 		return m.openSettings()
 	case "r":
 		return m.loadCatalog(true)
-	case "s":
-		m.openStart()
 	default:
 		if m.focused {
 			return m.updateContent(key)
@@ -205,7 +205,7 @@ func (m *appModel) updateCourses(msg tea.KeyMsg) tea.Cmd {
 				m.filter.Reset()
 				return m.applyFilter()
 			}
-		case "enter", "right", "l":
+		case "right":
 			if len(m.visible) > 0 {
 				m.focused = true
 			}
@@ -276,10 +276,10 @@ func contentRows(d *course.Detail) []contentRow {
 
 func (m *appModel) updateContent(key string) tea.Cmd {
 	switch key {
-	case "esc", "left", "h":
+	case "esc", "left":
 		m.focused = false
 		clear(m.items)
-	case " ", "enter":
+	case " ":
 		if len(m.rows) == 0 {
 			return nil
 		}
@@ -383,7 +383,7 @@ func (m *appModel) startView() (string, []string) {
 	}
 	if !m.focused {
 		for i, k := range kinds {
-			lines = append(lines, choice(i == m.startKind, labels[k], inner))
+			lines = append(lines, renderRow(i == m.startKind, []styledSpan{{text: labels[k], plain: true}}, nil, inner))
 		}
 	}
 	note := "答案保存到平台，不交卷"
@@ -399,28 +399,18 @@ func (m *appModel) startView() (string, []string) {
 
 func (m *appModel) courseView() (string, []string) {
 	hints := []string{
-		keyHint("a", "账号"),
-		keyHint(",", "设置"),
-		keyHint("/", "搜索"),
-		keyHint("Space", "多选"),
-		keyHint("Enter", "详情"),
-		keyHint("s", "开始"),
-		keyHint("r", "刷新"),
-		keyHint("q", "退出"),
-	}
-	if m.focused {
-		hints = []string{
-			keyHint("Space", "选择"),
-			keyHint("↑↓", "移动"),
-			keyHint("s", "开始"),
-			keyHint("Esc", "返回"),
-		}
+		keyHint("↑↓", "移动"),
+		keyHint("←→", "切换"),
+		keyHint("Space", "选择"),
+		keyHint("Enter", "开始"),
 	}
 	if m.searching {
 		hints = []string{
 			keyHint("Enter", "确认"),
 			keyHint("Esc", "清空"),
 		}
+	} else if !m.focused {
+		hints = append(hints, keyHint("a", "账号"), keyHint("s", "设置"), keyHint("r", "刷新"), keyHint("/", "搜索"))
 	}
 	h := m.contentHeight()
 	w := m.width
@@ -478,7 +468,7 @@ func (m *appModel) listPanel(w, h int) string {
 		case c.JobFinishCount == 0:
 			statFg = colorMuted
 		}
-		nameWidth := max(4, w-11-lipgloss.Width(stat))
+		nameWidth := max(4, w-9-lipgloss.Width(stat))
 		left := []styledSpan{
 			{text: markText, fg: markFg, bold: markBold},
 			{text: truncateDisplay(c.CourseName, nameWidth), plain: true},
@@ -583,13 +573,13 @@ func (m *appModel) detailPanel(w, h int) string {
 			}
 			tag := "【" + labels[kinds[r.kind]] + "】 "
 			status := truncateDisplay(r.status, width/3)
-			available := width - 3 - lipgloss.Width(mark+tag+status)
+			available := width - 1 - lipgloss.Width(mark+tag+status)
 			left := []styledSpan{{text: mark, fg: fg, bold: m.items[r.id]}, {text: tag, fg: badge, bold: true}, {text: truncateDisplay(r.title, available), plain: true}}
 			right := []styledSpan{{text: status, fg: statusColor(r.status)}}
 			lines = append(lines, renderRow(m.focused && i == m.row, left, right, width))
 			count--
 			if r.deadline != "" && count > 0 {
-				lines = append(lines, styleMuted.Render(truncateDisplay("      "+r.deadline, width)))
+				lines = append(lines, styleMuted.Render(truncateDisplay("    "+r.deadline, width)))
 				count--
 			}
 		}

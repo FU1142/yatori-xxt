@@ -237,6 +237,15 @@ func TestSettingsFormSQLite(t *testing.T) {
 
 func TestCourseNavigationAndStaleRequests(t *testing.T) {
 	m := sampleModel(t)
+	_, hints := m.courseView()
+	want := []string{keyHint("↑↓", "移动"), keyHint("←→", "切换"), keyHint("Space", "选择"), keyHint("Enter", "开始"), keyHint("a", "账号"), keyHint("s", "设置"), keyHint("r", "刷新"), keyHint("/", "搜索")}
+	if !slices.Equal(hints, want) || strings.Contains(m.View(), "▸") {
+		t.Fatal(m.View())
+	}
+	press(m, "right", " ", "left")
+	if m.focused || len(m.items) != 0 {
+		t.Fatal(m.View())
+	}
 	old := m.generation
 	m.Update(tea.MouseMsg{Button: tea.MouseButtonLeft, Y: 2})
 	if m.focused || m.cursor != 0 {
@@ -285,12 +294,16 @@ func TestTargetSelection(t *testing.T) {
 				got = user
 				return activity.RunSummary{CompletedCourses: 1}
 			}
-			press(m, "enter", "s")
+			press(m, "right", "enter")
 			if m.modal == modalStart {
 				t.Fatal("empty selection would expand to whole course")
 			}
 			press(m, tc.keys...)
-			cmd := press(m, " ", "s", "enter")
+			press(m, " ", "enter")
+			if m.modal != modalStart || m.batch != nil {
+				t.Fatal(m.View())
+			}
+			cmd := press(m, "enter")
 			if cmd == nil {
 				t.Fatal(m.View())
 			}
@@ -311,7 +324,7 @@ func TestMixedAssessmentSelection(t *testing.T) {
 	if !strings.Contains(m.View(), "[✓]") {
 		t.Fatal(m.View())
 	}
-	press(m, " ", "enter", " ")
+	press(m, " ", "right", " ")
 	view := m.View()
 	for _, want := range []string{"[✓]", "【作业】", "【考试】", "章节任务点", "3/6 50%"} {
 		if !strings.Contains(view, want) {
@@ -330,11 +343,11 @@ func TestCourseProgressAndAssessments(t *testing.T) {
 	if !strings.Contains(view, "3/6 50%") || strings.Contains(view, "极限") || strings.Contains(view, "讲义") || strings.Contains(view, "第二讲") {
 		t.Fatal(view)
 	}
-	press(m, "enter")
-	if len(m.rows) != 3 || !strings.Contains(view, "作业一") || !strings.Contains(view, "期中") {
+	press(m, "right")
+	if !m.focused || len(m.rows) != 3 || !strings.Contains(view, "作业一") || !strings.Contains(view, "期中") {
 		t.Fatalf("chapter rows = %#v", m.rows)
 	}
-	m.openStart()
+	press(m, "enter")
 	if m.modal == modalStart {
 		t.Fatal("chapter task point selection should not open a targeted run")
 	}
@@ -355,7 +368,7 @@ func TestSingleBatchLiveLogsAndFailures(t *testing.T) {
 		}
 		return activity.RunSummary{CompletedCourses: 1, FailedCourses: 1, FailedUnits: 2, Failures: []string{"无法获取讲义", "第一讲失败"}}
 	}
-	cmd := press(m, " ", "down", " ", "s", "enter")
+	cmd := press(m, " ", "down", " ", "enter", "enter")
 	_, cmd = m.Update(cmd())
 	_, cmd = m.Update(cmd())
 	press(m, "esc", "a", ",", "s", "r", "enter", "tab")
@@ -389,8 +402,12 @@ func TestQuitCancelsFullLogChannel(t *testing.T) {
 		close(finished)
 		return activity.RunSummary{Err: ctx.Err()}
 	}
-	press(m, "s", "enter")
-	<-started
+	press(m, "enter", "enter")
+	select {
+	case <-started:
+	case <-time.After(time.Second):
+		t.Fatal("batch not started")
+	}
 	if _, ok := press(m, "q")().(tea.QuitMsg); !ok {
 		t.Fatal("quit ignored")
 	}
@@ -418,10 +435,16 @@ func TestTerminalLayouts(t *testing.T) {
 	check("courses")
 	press(m, "/", "高")
 	check("search")
-	press(m, "esc", ",")
+	press(m, "esc", "s")
+	if m.modal != modalSettings {
+		t.Fatal(m.View())
+	}
 	m.fields[1].SetValue("http://localhost/" + strings.Repeat("a", 70))
 	check("settings")
-	press(m, "esc", "s")
+	press(m, "esc", "enter")
+	if m.modal != modalStart {
+		t.Fatal(m.View())
+	}
 	check("start")
 	press(m, "esc", "a")
 	check("accounts")

@@ -89,21 +89,28 @@ func TestReviewStatusUsesCompletedColor(t *testing.T) {
 }
 
 func TestMixedRowHeightScroll(t *testing.T) {
+	profile := lipgloss.ColorProfile()
+	lipgloss.SetColorProfile(termenv.TrueColor)
+	t.Cleanup(func() { lipgloss.SetColorProfile(profile) })
 	m := sampleModel(t)
 	m.rows = nil
 	for i := 0; i < 30; i++ {
-		r := contentRow{title: strings.Repeat("作业标题", 12), status: "待批阅", kind: 1}
+		r := contentRow{title: string(rune('甲'+i)) + strings.Repeat("作业标题", 12), status: "待批阅", kind: 1}
 		if i%2 == 0 {
 			r.status = "未交"
 			r.deadline = "截止时间：未知"
 		}
 		m.rows = append(m.rows, r)
 	}
-	m.focused = true
+	press(m, "right")
 	for i := range m.rows {
-		m.row = i
+		if i > 0 {
+			press(m, "down")
+		}
 		view := m.detailPanel(60, 20)
-		if lipgloss.Width(view) > 60 || lipgloss.Height(view) > 20 || !strings.Contains(view, "▸") {
+		title := truncateDisplay(m.rows[i].title, 56-1-lipgloss.Width("    【作业】 "+m.rows[i].status))
+		highlight := lipgloss.NewStyle().Foreground(colorTextStrong).Background(colorPrimaryBg).Bold(true).Render(title)
+		if !strings.Contains(view, highlight) || lipgloss.Width(view) > 60 || lipgloss.Height(view) > 20 || strings.Contains(view, "▸") {
 			t.Fatal(view)
 		}
 	}

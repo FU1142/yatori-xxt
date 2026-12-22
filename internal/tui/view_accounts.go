@@ -338,7 +338,7 @@ func (m *appModel) renderLoginCard() string {
 			lines = append(lines, "")
 			label := styleMuted.Render("  " + fieldLabels[i])
 			if focused {
-				label = styleAccent.Render("▸ " + fieldLabels[i])
+				label = styleAccent.Render("  " + fieldLabels[i])
 			}
 			box := styleInputBlurred
 			if focused {
