@@ -102,13 +102,13 @@ func TestMixedRowHeightScroll(t *testing.T) {
 		}
 		m.rows = append(m.rows, r)
 	}
-	press(m, "right")
+	press(m, "left", "down", "right", "right")
 	for i := range m.rows {
 		if i > 0 {
 			press(m, "down")
 		}
 		view := m.detailPanel(60, 20)
-		title := truncateDisplay(m.rows[i].title, 56-1-lipgloss.Width("    【作业】 "+m.rows[i].status))
+		title := truncateDisplay(m.rows[i].title, 56-1-lipgloss.Width("    "+m.rows[i].status))
 		highlight := lipgloss.NewStyle().Foreground(colorTextStrong).Background(colorPrimaryBg).Bold(true).Render(title)
 		if !strings.Contains(view, highlight) || lipgloss.Width(view) > 60 || lipgloss.Height(view) > 20 || strings.Contains(view, "▸") {
 			t.Fatal(view)
@@ -128,7 +128,7 @@ func TestCourseDetailCompactSpacing(t *testing.T) {
 		for _, height := range []int{18, 32, 50} {
 			view := m.detailPanel(80, height)
 			lines := strings.Split(view, "\n")
-			teacher, progress, deadline, assessments := -1, -1, -1, -1
+			teacher, progress, deadline, chapters := -1, -1, -1, -1
 			for i, line := range lines {
 				switch {
 				case strings.Contains(line, "李老师"):
@@ -137,11 +137,11 @@ func TestCourseDetailCompactSpacing(t *testing.T) {
 					progress = i
 				case strings.Contains(line, "课程截止"):
 					deadline = i
-				case strings.Contains(line, "作业 2  考试 1"):
-					assessments = i
+				case strings.Contains(line, "章节 2") || strings.Contains(line, "章节 0"):
+					chapters = i
 				}
 			}
-			if teacher < 0 || progress != teacher+2 || deadline < 0 || assessments != deadline+2 {
+			if teacher < 0 || progress != teacher+2 || deadline < 0 || chapters != deadline+2 {
 				t.Fatalf("unexpected spacing at height %d: %s", height, view)
 			}
 			for _, i := range []int{teacher + 1, deadline + 1} {
@@ -149,9 +149,50 @@ func TestCourseDetailCompactSpacing(t *testing.T) {
 					t.Fatalf("expected blank line: %q", lines[i])
 				}
 			}
-			if strings.Contains(view, "章节 2") || strings.Contains(view, "任务点完成") {
+			if strings.Contains(view, "作业一") || strings.Contains(view, "期中") {
 				t.Fatal(view)
 			}
 		}
+	}
+}
+
+func TestChapterTreeAndAssessmentStats(t *testing.T) {
+	m := sampleModel(t)
+	m.detail.Chapters.Knowledge = []aggregation.KnowledgeItem{
+		{ID: 1, Label: "1", Name: "第一章", PointTotal: 3, PointFinished: 1},
+		{ID: 11, ParentNodeID: 1, Label: "1.1", Name: "极限", PointTotal: 2, PointFinished: 1},
+		{ID: 12, ParentNodeID: 1, Label: "1.2", Name: "连续", PointTotal: 1, PointFinished: 0},
+		{ID: 2, Label: "2", Name: "第二章", PointTotal: 2, PointFinished: 2},
+	}
+	view := m.detailPanel(60, 20)
+	for _, want := range []string{"├", "╰", "1 第一章", "1.1 极限", "1.2 连续", "2 第二章", "1/3", "2/2"} {
+		if !strings.Contains(view, want) {
+			t.Fatalf("missing %q in %s", want, view)
+		}
+	}
+	m.mode = 1
+	workView := m.detailPanel(60, 20)
+	if !strings.Contains(workView, "1/2 50%") {
+		t.Fatalf("missing work completion stat: %s", workView)
+	}
+	listWorkView := m.listPanel(36, 20)
+	if !strings.Contains(listWorkView, "1/2 50%") {
+		t.Fatalf("missing work stat in course list: %s", listWorkView)
+	}
+	m.mode = 2
+	examView := m.detailPanel(60, 20)
+	if !strings.Contains(examView, "0/1 0%") {
+		t.Fatalf("missing exam completion stat: %s", examView)
+	}
+	listExamView := m.listPanel(36, 20)
+	if !strings.Contains(listExamView, "0/1 0%") {
+		t.Fatalf("missing exam stat in course list: %s", listExamView)
+	}
+	cmd := m.startPrefetch()
+	for cmd != nil {
+		_, cmd = m.Update(cmd())
+	}
+	if _, ok := m.courseStats["b"]; !ok {
+		t.Fatalf("prefetch did not populate second course stats: %+v", m.courseStats)
 	}
 }

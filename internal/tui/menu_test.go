@@ -238,17 +238,29 @@ func TestSettingsFormSQLite(t *testing.T) {
 func TestCourseNavigationAndStaleRequests(t *testing.T) {
 	m := sampleModel(t)
 	_, hints := m.courseView()
-	want := []string{keyHint("↑↓", "移动"), keyHint("←→", "切换"), keyHint("Space", "选择"), keyHint("Enter", "开始"), keyHint("a", "账号"), keyHint("s", "设置"), keyHint("r", "刷新"), keyHint("/", "搜索")}
+	want := []string{keyHint("↑↓", "移动"), keyHint("←", "模式"), keyHint("Space", "多选"), keyHint("Enter", "开始"), keyHint("a", "账号"), keyHint("s", "设置"), keyHint("r", "刷新"), keyHint("/", "搜索")}
 	if !slices.Equal(hints, want) || strings.Contains(m.View(), "▸") {
 		t.Fatal(m.View())
 	}
-	press(m, "right", " ", "left")
-	if m.focused || len(m.items) != 0 {
+	press(m, "right")
+	if m.focus != focusCourses {
+		t.Fatal("task_points mode should not focus right panel")
+	}
+	press(m, "left")
+	if m.focus != focusMode {
+		t.Fatal("left from courses should focus mode rail")
+	}
+	press(m, "down", "right", "right", " ", "left")
+	if m.focus != focusCourses || len(m.items) != 0 {
+		t.Fatal(m.View())
+	}
+	press(m, "left", "up", "enter")
+	if m.focus != focusCourses || m.mode != 0 {
 		t.Fatal(m.View())
 	}
 	old := m.generation
 	m.Update(tea.MouseMsg{Button: tea.MouseButtonLeft, Y: 2})
-	if m.focused || m.cursor != 0 {
+	if m.focus != focusCourses || m.cursor != 0 {
 		t.Fatal("click moved focus")
 	}
 	m.Update(tea.MouseMsg{Button: tea.MouseButtonWheelDown})
@@ -278,14 +290,18 @@ func TestCourseNavigationAndStaleRequests(t *testing.T) {
 
 func TestTargetSelection(t *testing.T) {
 	for _, tc := range []struct {
-		name     string
-		keys     []string
-		kind     string
-		ids      []string
-		chapters []int
+		name         string
+		modeSteps    int
+		keys         []string
+		directSubmit bool
+		kind         string
+		ids          []string
+		chapters     []int
 	}{
-		{"work", nil, config.TaskKindWorks, []string{course.WorkID("a", aggregation.Work{Name: "作业一"})}, nil},
-		{"exam", []string{"down", "down"}, config.TaskKindExams, []string{course.ExamID("a", aggregation.Exam{Name: "期中"})}, nil},
+		{"work_save", 1, nil, false, config.TaskKindWorks, []string{course.WorkID("a", aggregation.Work{Name: "作业一"})}, nil},
+		{"work_submit", 1, nil, true, config.TaskKindWorks, []string{course.WorkID("a", aggregation.Work{Name: "作业一"})}, nil},
+		{"exam_save", 2, nil, false, config.TaskKindExams, []string{course.ExamID("a", aggregation.Exam{Name: "期中"})}, nil},
+		{"exam_submit", 2, nil, true, config.TaskKindExams, []string{course.ExamID("a", aggregation.Exam{Name: "期中"})}, nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			m := sampleModel(t)
@@ -294,22 +310,43 @@ func TestTargetSelection(t *testing.T) {
 				got = user
 				return activity.RunSummary{CompletedCourses: 1}
 			}
-			press(m, "right", "enter")
-			if m.modal == modalStart {
-				t.Fatal("empty selection would expand to whole course")
+			press(m, "left")
+			for range tc.modeSteps {
+				press(m, "down")
+			}
+			press(m, "right", "right")
+			if tc.modeSteps == 1 {
+				press(m, "down", "enter")
+				if m.modal == modalStart || m.batch != nil {
+					t.Fatal("unrunnable item should not start or expand to whole course")
+				}
+				press(m, "up")
 			}
 			press(m, tc.keys...)
 			press(m, " ", "enter")
 			if m.modal != modalStart || m.batch != nil {
 				t.Fatal(m.View())
 			}
+			if !strings.Contains(m.View(), "仅保存答案") || !strings.Contains(m.View(), "直接提交") {
+				t.Fatal(m.View())
+			}
+			if tc.directSubmit {
+				press(m, "down")
+			}
 			cmd := press(m, "enter")
 			if cmd == nil {
 				t.Fatal(m.View())
 			}
 			m.Update(cmd())
-			if got.Target == nil || got.Target.ClassID != "a" || !slices.Equal(got.Target.ItemIDs, tc.ids) || !slices.Equal(got.Target.ChapterIDs, tc.chapters) || got.Kind != tc.kind || got.WorkAutoSubmit != 0 || got.ExamAutoSubmit != 0 {
-				t.Fatalf("target changed: %v", got.Target)
+			wantWorkSubmit, wantExamSubmit := 0, 0
+			if tc.directSubmit && tc.kind == config.TaskKindWorks {
+				wantWorkSubmit = 1
+			}
+			if tc.directSubmit && tc.kind == config.TaskKindExams {
+				wantExamSubmit = 1
+			}
+			if got.Target == nil || got.Target.ClassID != "a" || !slices.Equal(got.Target.ItemIDs, tc.ids) || !slices.Equal(got.Target.ChapterIDs, tc.chapters) || got.Kind != tc.kind || got.WorkAutoSubmit != wantWorkSubmit || got.ExamAutoSubmit != wantExamSubmit {
+				t.Fatalf("got=%+v target=%+v", got, got.Target)
 			}
 			if !strings.Contains(m.View(), "已完成") {
 				t.Fatal(m.View())
@@ -318,38 +355,68 @@ func TestTargetSelection(t *testing.T) {
 	}
 }
 
-func TestMixedAssessmentSelection(t *testing.T) {
+func TestModeSwitchingAndIsolation(t *testing.T) {
 	m := sampleModel(t)
 	press(m, " ")
-	if !strings.Contains(m.View(), "[✓]") {
+	if len(m.selected) != 1 || !strings.Contains(m.View(), "[✓]") || !strings.Contains(m.View(), "第一章") {
 		t.Fatal(m.View())
 	}
-	press(m, " ", "right", " ")
+	if strings.Contains(m.View(), "作业一") || strings.Contains(m.View(), "期中") {
+		t.Fatalf("task_points mode should not show works or exams: %s", m.View())
+	}
+	press(m, "left", "down", "right")
+	if len(m.selected) != 0 {
+		t.Fatalf("switching mode should clear course selection: %v", m.selected)
+	}
+	press(m, " ")
+	if len(m.selected) != 0 {
+		t.Fatalf("courses should not be checkable in works mode: %v", m.selected)
+	}
+	press(m, "enter", " ")
+	if m.focus != focusDetail || len(m.items) != 1 {
+		t.Fatalf("enter on course in works mode should focus works list: focus=%v items=%v", m.focus, m.items)
+	}
 	view := m.View()
-	for _, want := range []string{"[✓]", "【作业】", "【考试】", "章节任务点", "3/6 50%"} {
+	for _, want := range []string{"[✓]", "作业一", "已选 1"} {
 		if !strings.Contains(view, want) {
 			t.Fatalf("missing %s: %s", want, view)
 		}
 	}
-	press(m, "down", "down", " ")
-	if len(m.items) != 1 || !m.items[m.rows[0].id] {
-		t.Fatal(m.items)
+	if strings.Contains(view, "期中") || strings.Contains(view, "3/6 50%") {
+		t.Fatalf("works mode should not show exams or chapter progress: %s", view)
+	}
+	press(m, "tab")
+	if len(m.items) != 0 {
+		t.Fatalf("switching mode should clear selected items: %v", m.items)
+	}
+	view = m.View()
+	if !strings.Contains(view, "期中") || strings.Contains(view, "作业一") {
+		t.Fatalf("exams mode should only show exams: %s", view)
+	}
+	press(m, "tab")
+	if m.focus != focusCourses {
+		t.Fatal("task_points mode should unfocus right panel")
 	}
 }
 
-func TestCourseProgressAndAssessments(t *testing.T) {
+func TestSingleCourseTaskPointsStartsDirectly(t *testing.T) {
 	m := sampleModel(t)
+	var got config.Batch
+	m.client.run = func(_ context.Context, user config.Batch, _ config.AppConfig, _ func(string), _ func(activity.ProgressUpdate)) activity.RunSummary {
+		got = user
+		return activity.RunSummary{CompletedCourses: 1}
+	}
 	view := m.View()
 	if !strings.Contains(view, "3/6 50%") || strings.Contains(view, "极限") || strings.Contains(view, "讲义") || strings.Contains(view, "第二讲") {
 		t.Fatal(view)
 	}
-	press(m, "right")
-	if !m.focused || len(m.rows) != 3 || !strings.Contains(view, "作业一") || !strings.Contains(view, "期中") {
-		t.Fatalf("chapter rows = %#v", m.rows)
+	cmd := press(m, "enter")
+	if m.modal == modalStart || m.batch == nil || cmd == nil {
+		t.Fatalf("single course task_points should start directly without modal: modal=%v batch=%v", m.modal, m.batch)
 	}
-	press(m, "enter")
-	if m.modal == modalStart {
-		t.Fatal("chapter task point selection should not open a targeted run")
+	m.Update(cmd())
+	if got.Kind != config.TaskKindTaskPoints || !slices.Equal(got.Courses, []string{"a"}) || got.Target != nil {
+		t.Fatalf("unexpected batch: %+v", got)
 	}
 }
 
@@ -441,12 +508,22 @@ func TestTerminalLayouts(t *testing.T) {
 	}
 	m.fields[1].SetValue("http://localhost/" + strings.Repeat("a", 70))
 	check("settings")
-	press(m, "esc", "enter")
+	press(m, "esc", " ", "down", " ", "enter")
 	if m.modal != modalStart {
 		t.Fatal(m.View())
 	}
-	check("start")
-	press(m, "esc", "a")
+	check("start_multi_task_points")
+	press(m, "esc", "up")
+	_, cmd := m.Update(detailDue(m.generation))
+	m.Update(cmd())
+	press(m, "left")
+	check("mode_rail")
+	press(m, "down", "right", "right", "enter")
+	if m.modal != modalStart {
+		t.Fatal(m.View())
+	}
+	check("start_works_submit_choice")
+	press(m, "esc", "left", "left", "up", "right", "a")
 	check("accounts")
 	press(m, "d")
 	check("delete")
@@ -469,22 +546,30 @@ func TestCourseAndAssessmentDeadlines(t *testing.T) {
 	m.detail.Exams = []aggregation.Exam{{Name: "期末考试", Status: "未开始"}}
 	m.rows = contentRows(m.detail)
 	view := m.detailPanel(80, 32)
-	for _, want := range []string{"暂无章节", "课程截止 2028-09-03 14:52", "待批阅作业", "期末考试", "截止时间：未知"} {
+	for _, want := range []string{"暂无章节", "课程截止 2028-09-03 14:52"} {
 		if !strings.Contains(view, want) {
 			t.Fatalf("missing %q in %s", want, view)
 		}
 	}
-	if strings.Contains(view, "2027年01月04日") {
-		t.Fatal("review work shows deadline")
+	m.mode = 1
+	view = m.detailPanel(80, 32)
+	if !strings.Contains(view, "待批阅作业") || strings.Contains(view, "2027年01月04日") {
+		t.Fatal(view)
 	}
 	if m.rows[0].id != "" {
 		t.Fatal("completed work is selectable")
+	}
+	m.mode = 2
+	view = m.detailPanel(80, 32)
+	if !strings.Contains(view, "期末考试") || !strings.Contains(view, "截止时间：未知") {
+		t.Fatal(view)
 	}
 	m.detail.Exams[0].DeadlineFailed = true
 	m.rows = contentRows(m.detail)
 	if view = m.detailPanel(80, 32); !strings.Contains(view, "截止时间：加载失败") {
 		t.Fatal(view)
 	}
+	m.mode = 0
 	m.detail.Incomplete = true
 	m.detail.PartialReasons = []string{"chapters_error"}
 	view = m.detailPanel(80, 32)
@@ -501,7 +586,8 @@ func TestMixedAssessmentScrollKeepsDeadlineVisible(t *testing.T) {
 		m.detail.Works = append(m.detail.Works, aggregation.Work{Name: strings.Repeat("长标题", 20), Status: "未交"})
 	}
 	m.rows = contentRows(m.detail)
-	m.focused = true
+	m.mode = 1
+	m.focus = focusDetail
 	for i := 0; i < 30; i++ {
 		m.row = i
 		view := m.detailPanel(60, 18)

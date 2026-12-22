@@ -32,6 +32,7 @@ func (m *appModel) beginBatch(user config.Batch) tea.Cmd {
 		return nil
 	}
 	m.stopRequests()
+	m.stopPrefetch()
 	m.modal = modalNone
 	ctx, cancel := context.WithCancel(m.ctx)
 	b := &batchView{kindKey: user.Kind, kind: labels[user.Kind], total: len(user.Courses), cancel: cancel, events: make(chan tea.Msg, 64), progress: map[string]activity.ProgressUpdate{}}

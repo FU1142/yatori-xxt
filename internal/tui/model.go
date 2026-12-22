@@ -258,7 +258,7 @@ func (m *appModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, m.loginMessage(msg)
 		}
 		return m, nil
-	case catalogMsg, detailMsg, detailDue:
+	case catalogMsg, detailMsg, detailDue, prefetchMsg:
 		return m, m.courseMessage(msg)
 	case tea.KeyMsg:
 		key := v.String()
@@ -389,7 +389,7 @@ func (e *eofCancelReader) Read(p []byte) (int, error) {
 func (c *client) runMenu(ctx context.Context, input io.Reader, out io.Writer) error {
 	runCtx, cancel := context.WithCancel(ctx)
 	m := newAppModel(runCtx, c)
-	defer func() { cancel(); m.cancelQR(); m.stopRequests(); m.workers.Wait() }()
+	defer func() { cancel(); m.cancelQR(); m.stopRequests(); m.stopPrefetch(); m.workers.Wait() }()
 	inTTY := false
 	if f, ok := input.(*os.File); ok && term.IsTerminal(int(f.Fd())) {
 		inTTY = true
