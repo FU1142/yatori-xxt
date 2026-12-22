@@ -4,6 +4,7 @@ import (
 	"context"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/yatori-dev/yatori-xxt/internal/xxtcore/aggregation"
@@ -16,6 +17,28 @@ type courseTaskListItem struct {
 	params     map[string]string
 }
 
+var scheduleSlots = make(chan struct{}, 16)
+
+func loadSchedules(ctx context.Context, count int, load func(int)) error {
+	var group sync.WaitGroup
+	for i := range count {
+		select {
+		case scheduleSlots <- struct{}{}:
+			group.Go(func() {
+				defer func() { <-scheduleSlots }()
+				if ctx.Err() == nil {
+					load(i)
+				}
+			})
+		case <-ctx.Done():
+			group.Wait()
+			return ctx.Err()
+		}
+	}
+	group.Wait()
+	return ctx.Err()
+}
+
 func pullWorkListContext(ctx context.Context, cache *xuexitongApi.Session, course aggregation.Course) ([]aggregation.Work, error) {
 	if course.State == 1 {
 		return []aggregation.Work{}, nil
@@ -24,21 +47,20 @@ func pullWorkListContext(ctx context.Context, cache *xuexitongApi.Session, cours
 	if err != nil {
 		return []aggregation.Work{}, err
 	}
-	works := make([]aggregation.Work, 0, len(items))
-	for _, work := range items {
-		if err := aggregation.PopulateWorkScheduleContext(ctx, cache, &work); err != nil {
-			if ctx.Err() != nil {
-				return nil, ctx.Err()
-			}
+	err = loadSchedules(ctx, len(items), func(i int) {
+		work := &items[i]
+		if err := aggregation.PopulateWorkScheduleContext(ctx, cache, work); err != nil {
 			work.DeadlineFailed = true
 		}
 		work.CreatedAt = taskTimeMillis(work.Params["taskcreatetime"])
 		work.OpenAt = taskTimeMillis(firstParam(work.Params, "taskopentime", "startAt", "startTime"))
 		work.EndAt = taskTimeMillis(firstParam(work.Params, "taskendtime", "endAt", "endTime", "deadline"))
 		work.FinishStandard = work.Params["finishstandard"]
-		works = append(works, work)
+	})
+	if err != nil {
+		return nil, err
 	}
-	return works, nil
+	return items, nil
 }
 
 func pullExamListContext(ctx context.Context, cache *xuexitongApi.Session, course aggregation.Course) ([]aggregation.Exam, error) {
@@ -49,21 +71,20 @@ func pullExamListContext(ctx context.Context, cache *xuexitongApi.Session, cours
 	if err != nil {
 		return []aggregation.Exam{}, err
 	}
-	exams := make([]aggregation.Exam, 0, len(items))
-	for _, exam := range items {
-		if err := aggregation.PopulateExamScheduleContext(ctx, cache, &exam); err != nil {
-			if ctx.Err() != nil {
-				return nil, ctx.Err()
-			}
+	err = loadSchedules(ctx, len(items), func(i int) {
+		exam := &items[i]
+		if err := aggregation.PopulateExamScheduleContext(ctx, cache, exam); err != nil {
 			exam.DeadlineFailed = true
 		}
 		exam.CreatedAt = taskTimeMillis(exam.Params["taskcreatetime"])
 		exam.OpenAt = taskTimeMillis(firstParam(exam.Params, "taskopentime", "startAt", "startTime"))
 		exam.EndAt = taskTimeMillis(firstParam(exam.Params, "taskendtime", "endAt", "endTime", "deadline"))
 		exam.FinishStandard = exam.Params["finishstandard"]
-		exams = append(exams, exam)
+	})
+	if err != nil {
+		return nil, err
 	}
-	return exams, nil
+	return items, nil
 }
 
 func isCourseTaskOpen(item courseTaskListItem) bool {

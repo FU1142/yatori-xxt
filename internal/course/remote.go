@@ -53,32 +53,23 @@ func pullDetailForCourseWith(ctx context.Context, selected aggregation.Course, a
 		if err != nil {
 			return err
 		}
-		chapters, _, chapterErr := aggregation.FetchCourseOutlineContext(callCtx, cache, selected.Cpi, clazzID)
-		if callCtx.Err() != nil {
-			return callCtx.Err()
-		}
+		workSession, examSession := cache.Clone(), cache.Clone()
 		var works []aggregation.Work
 		var exams []aggregation.Exam
 		var workErr, examErr error
 		var group sync.WaitGroup
 		group.Go(func() {
-			worker, err := acquire(callCtx)
-			if err != nil {
-				workErr = err
-				return
-			}
-			works, workErr = pullWorkListContext(callCtx, worker, selected)
+			works, workErr = pullWorkListContext(callCtx, workSession, selected)
 		})
 		group.Go(func() {
-			worker, err := acquire(callCtx)
-			if err != nil {
-				examErr = err
-				return
-			}
-			exams, examErr = pullExamListContext(callCtx, worker, selected)
+			exams, examErr = pullExamListContext(callCtx, examSession, selected)
 		})
 
+		chapters, _, chapterErr := aggregation.FetchCourseOutlineContext(callCtx, cache, selected.Cpi, clazzID)
 		group.Wait()
+		if err := callCtx.Err(); err != nil {
+			return err
+		}
 		partialReasons := make([]string, 0, 3)
 		incomplete := chapterErr != nil || workErr != nil || examErr != nil
 		if chapterErr != nil {

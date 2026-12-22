@@ -126,3 +126,41 @@ func TestTaskItemIDsAreStableAndKindSpecific(t *testing.T) {
 		t.Fatal("work IDs must not collide across courses")
 	}
 }
+
+func BenchmarkLoadSchedules(b *testing.B) {
+	for b.Loop() {
+		if err := loadSchedules(b.Context(), 48, func(int) { time.Sleep(20 * time.Millisecond) }); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
+
+func TestLoadSchedulesBoundedAndCancelable(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	started := make(chan int, cap(scheduleSlots)+1)
+	done := make(chan error, 1)
+	go func() {
+		done <- loadSchedules(ctx, cap(scheduleSlots)+1, func(i int) {
+			started <- i
+			<-ctx.Done()
+		})
+	}()
+	seen := make(map[int]bool)
+	timeout := time.After(3 * time.Second)
+	for range cap(scheduleSlots) {
+		select {
+		case i := <-started:
+			if seen[i] || i >= cap(scheduleSlots) {
+				t.Fatalf("unexpected index %d", i)
+			}
+			seen[i] = true
+		case <-timeout:
+			t.Fatalf("only %d schedules started", len(seen))
+		}
+	}
+	cancel()
+	if err := <-done; err != context.Canceled || len(started) != 0 || len(scheduleSlots) != 0 {
+		t.Fatalf("cancel: %v, queued=%d, active=%d", err, len(started), len(scheduleSlots))
+	}
+}

@@ -41,6 +41,9 @@ type coursesPane struct {
 	cancel                                           context.CancelFunc
 	prefetchGen                                      int
 	prefetchCancel                                   context.CancelFunc
+	prefetchCtx                                      context.Context
+	prefetchIndex                                    int
+	pending                                          map[string]bool
 	courseStats                                      map[string]assessmentStat
 	detail                                           *course.Detail
 	row                                              int
@@ -57,7 +60,6 @@ type catalogMsg struct {
 	data course.CatalogResult
 	err  error
 }
-type detailDue int
 type detailMsg struct {
 	gen  int
 	data *course.Detail
@@ -66,8 +68,8 @@ type detailMsg struct {
 type prefetchMsg struct {
 	gen  int
 	key  string
-	stat assessmentStat
-	next int
+	data *course.Detail
+	err  error
 }
 
 func (m *appModel) stopPrefetch() {
@@ -75,6 +77,7 @@ func (m *appModel) stopPrefetch() {
 		m.prefetchCancel()
 		m.prefetchCancel = nil
 	}
+	m.pending = nil
 	m.prefetchGen++
 }
 
@@ -137,8 +140,19 @@ func (m *appModel) selectCourse() tea.Cmd {
 	if len(m.visible) == 0 {
 		return nil
 	}
+	c := m.visible[m.cursor]
+	if m.pending[c.Key] {
+		return nil
+	}
+	a, ok := m.activeAccount()
+	if !ok {
+		return nil
+	}
 	gen := m.generation
-	return tea.Tick(200*time.Millisecond, func(time.Time) tea.Msg { return detailDue(gen) })
+	return m.request(func(ctx context.Context) tea.Msg {
+		data, err := m.client.courseService.Detail(ctx, a.ID, c)
+		return detailMsg{gen, data, err}
+	})
 }
 
 func (m *appModel) courseMessage(msg tea.Msg) tea.Cmd {
@@ -153,52 +167,40 @@ func (m *appModel) courseMessage(msg tea.Msg) tea.Cmd {
 			return nil
 		}
 		m.courses = v.data.Courses
-		cmd := m.applyFilter()
-		if m.mode != 0 {
-			return tea.Batch(cmd, m.startPrefetch())
-		}
-		return cmd
-	case detailDue:
-		if int(v) != m.generation || len(m.visible) == 0 {
-			return nil
-		}
-		a, ok := m.activeAccount()
-		if !ok {
-			return nil
-		}
-		c := m.visible[m.cursor]
-		return m.request(func(ctx context.Context) tea.Msg {
-			data, err := m.client.courseService.Detail(ctx, a.ID, c)
-			return detailMsg{int(v), data, err}
-		})
+		prefetch := m.startPrefetch()
+		return tea.Batch(m.applyFilter(), prefetch)
 	case detailMsg:
 		if v.gen != m.generation {
 			return nil
 		}
-		if v.err != nil {
-			m.detailError = userFacingRemoteError(v.err)
-			return nil
-		}
-		if v.data == nil || len(m.visible) == 0 || v.data.Course.Key != m.visible[m.cursor].Key {
-			m.detailError = "课程详情与选择不符"
-			return nil
-		}
-		m.detail = v.data
-		m.rows = contentRows(v.data)
-		m.recordCourseStat(v.data)
+		m.showDetail(v.data, v.err)
 	case prefetchMsg:
 		if v.gen != m.prefetchGen {
 			return nil
 		}
-		if v.key != "" {
-			if m.courseStats == nil {
-				m.courseStats = map[string]assessmentStat{}
-			}
-			m.courseStats[v.key] = v.stat
+		delete(m.pending, v.key)
+		if len(m.visible) > 0 && m.visible[m.cursor].Key == v.key {
+			m.showDetail(v.data, v.err)
+		} else if v.err == nil && v.data != nil && v.data.Course.Key == v.key {
+			m.recordCourseStat(v.data)
 		}
-		return m.prefetchNext(v.gen, v.next)
+		return m.prefetchNext()
 	}
 	return nil
+}
+
+func (m *appModel) showDetail(d *course.Detail, err error) {
+	if err != nil {
+		m.detailError = userFacingRemoteError(err)
+		return
+	}
+	if d == nil || len(m.visible) == 0 || d.Course.Key != m.visible[m.cursor].Key {
+		m.detailError = "课程详情与选择不符"
+		return
+	}
+	m.detail = d
+	m.rows = contentRows(d)
+	m.recordCourseStat(d)
 }
 
 func (m *appModel) recordCourseStat(d *course.Detail) {
@@ -218,53 +220,47 @@ func (m *appModel) recordCourseStat(d *course.Detail) {
 	}
 }
 
+const coursePrefetchLimit = 5
+
 func (m *appModel) startPrefetch() tea.Cmd {
-	if m.mode == 0 || len(m.courses) == 0 {
-		return nil
-	}
 	m.stopPrefetch()
-	return m.prefetchNext(m.prefetchGen, 0)
+	m.prefetchCtx, m.prefetchCancel = context.WithCancel(m.ctx)
+	m.prefetchIndex = 0
+	m.pending = make(map[string]bool)
+	var cmds []tea.Cmd
+	for range coursePrefetchLimit {
+		cmd := m.prefetchNext()
+		if cmd == nil {
+			break
+		}
+		cmds = append(cmds, cmd)
+	}
+	return tea.Batch(cmds...)
 }
 
-func (m *appModel) prefetchNext(gen, start int) tea.Cmd {
-	if gen != m.prefetchGen || m.mode == 0 {
-		return nil
-	}
+func (m *appModel) prefetchNext() tea.Cmd {
 	a, ok := m.activeAccount()
 	if !ok {
 		return nil
 	}
-	for i := start; i < len(m.courses); i++ {
-		c := m.courses[i]
-		if c.Key == "" || c.State == 1 || !c.IsStart {
+	for m.prefetchIndex < len(m.courses) {
+		c := m.courses[m.prefetchIndex]
+		m.prefetchIndex++
+		if c.Key == "" || c.State == 1 || !c.IsStart || m.pending[c.Key] {
 			continue
 		}
 		if _, exists := m.courseStats[c.Key]; exists {
 			continue
 		}
-		ctx, cancel := context.WithCancel(m.ctx)
-		m.prefetchCancel = cancel
+		if m.cancel != nil && len(m.visible) > 0 && m.visible[m.cursor].Key == c.Key {
+			continue
+		}
+		m.pending[c.Key] = true
+		ctx, gen := m.prefetchCtx, m.prefetchGen
 		result := make(chan tea.Msg, 1)
 		m.workers.Go(func() {
-			defer cancel()
 			d, err := m.client.courseService.Detail(ctx, a.ID, c)
-			if err != nil || d == nil {
-				result <- prefetchMsg{gen: gen, next: i + 1}
-				return
-			}
-			workDone, workTotal := assessmentCompletion(d, 1)
-			examDone, examTotal := assessmentCompletion(d, 2)
-			result <- prefetchMsg{
-				gen: gen,
-				key: c.Key,
-				stat: assessmentStat{
-					workDone:  workDone,
-					workTotal: workTotal,
-					examDone:  examDone,
-					examTotal: examTotal,
-				},
-				next: i + 1,
-			}
+			result <- prefetchMsg{gen: gen, key: c.Key, data: d, err: err}
 		})
 		return func() tea.Msg { return <-result }
 	}
@@ -301,14 +297,10 @@ func (m *appModel) setMode(mode int) tea.Cmd {
 	clear(m.selected)
 	clear(m.items)
 	m.row = 0
-	if m.mode == 0 {
-		if m.focus == focusDetail {
-			m.focus = focusCourses
-		}
-		m.stopPrefetch()
-		return nil
+	if m.mode == 0 && m.focus == focusDetail {
+		m.focus = focusCourses
 	}
-	return m.startPrefetch()
+	return nil
 }
 
 func (m *appModel) visibleRows() []contentRow {

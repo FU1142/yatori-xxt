@@ -258,7 +258,7 @@ func (m *appModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, m.loginMessage(msg)
 		}
 		return m, nil
-	case catalogMsg, detailMsg, detailDue, prefetchMsg:
+	case catalogMsg, detailMsg, prefetchMsg:
 		return m, m.courseMessage(msg)
 	case tea.KeyMsg:
 		key := v.String()

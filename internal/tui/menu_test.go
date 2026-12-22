@@ -105,9 +105,10 @@ func sampleModel(t *testing.T) *appModel {
 	ctx, cancel := context.WithCancel(t.Context())
 	m := newAppModel(ctx, c)
 	t.Cleanup(func() { cancel(); m.workers.Wait() })
-	m.Update(m.loadCatalog(false)())
-	_, cmd := m.Update(detailDue(m.generation))
-	m.Update(cmd())
+	_, cmd := m.Update(m.loadCatalog(false)())
+	for _, load := range cmd().(tea.BatchMsg) {
+		m.Update(load())
+	}
 	return m
 }
 
@@ -513,8 +514,7 @@ func TestTerminalLayouts(t *testing.T) {
 		t.Fatal(m.View())
 	}
 	check("start_multi_task_points")
-	press(m, "esc", "up")
-	_, cmd := m.Update(detailDue(m.generation))
+	cmd := press(m, "esc", "up")
 	m.Update(cmd())
 	press(m, "left")
 	check("mode_rail")
@@ -594,5 +594,37 @@ func TestMixedAssessmentScrollKeepsDeadlineVisible(t *testing.T) {
 		if lipgloss.Width(view) > 60 || lipgloss.Height(view) > 18 || !strings.Contains(view, "截止时间：未知") {
 			t.Fatal(view)
 		}
+	}
+}
+
+func TestPrefetchSharesSelectedDetailAndIgnoresStaleResults(t *testing.T) {
+	m := sampleModel(t)
+	m.resetCourses()
+	courses := []aggregation.Course{}
+	for _, key := range []string{"a", "b", "c", "d", "e", "f", "g"} {
+		courses = append(courses, aggregation.Course{Key: key, IsStart: true})
+	}
+	cmd := m.courseMessage(catalogMsg{gen: m.generation, data: course.CatalogResult{Courses: courses}})
+	batch := cmd().(tea.BatchMsg)
+	if len(batch) != coursePrefetchLimit || len(m.pending) != coursePrefetchLimit {
+		t.Fatalf("prefetch batch=%d, pending=%v", len(batch), m.pending)
+	}
+	m.setMode(1)
+	m.cursor = 1
+	if m.selectCourse() != nil || m.setMode(2) != nil {
+		t.Fatal("selection or mode switch restarted a pending request")
+	}
+	next := m.courseMessage(batch[1]())
+	if m.detail == nil || m.detail.Course.Key != "b" || !m.pending["f"] || next == nil {
+		t.Fatalf("detail=%v pending=%v", m.detail, m.pending)
+	}
+	m.courseMessage(batch[0]())
+	if m.detail.Course.Key != "b" || m.courseStats["a"].workTotal != 2 || m.courseStats["a"].examTotal != 1 {
+		t.Fatal("out-of-order result changed selection or lost stats")
+	}
+	ctx := m.prefetchCtx
+	m.resetCourses()
+	if ctx.Err() != context.Canceled || m.courseMessage(next()) != nil || len(m.courseStats) != 0 {
+		t.Fatal("refresh retained stale prefetch")
 	}
 }
