@@ -647,7 +647,7 @@ func TestConcurrentCourseLanes(t *testing.T) {
 			t.Fatal(view)
 		}
 	}
-	if strings.Count(view, "▶") != 2 {
+	if strings.Count(view, "▰") == 0 || strings.Count(view, "▱") == 0 {
 		t.Fatal(view)
 	}
 	a.CourseFinished = true

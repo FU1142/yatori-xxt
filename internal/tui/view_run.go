@@ -196,11 +196,11 @@ func (m *appModel) batchView() (string, []string) {
 			} else if active > rows-1 {
 				detail = fmt.Sprintf("另有 %d 项进行中", active-rows+1)
 			}
-			space := inner - lipgloss.Width(label) - lipgloss.Width(detail) - 2
-			if limit > 1 && space >= limit && active > 0 {
-				label += " " + b.laneStrip(limit, space)
-			}
 			lines = append(lines, spread(label, styleMuted.Render(detail), inner))
+			rows--
+		}
+		if rows > 0 {
+			lines = append(lines, renderProgressBar(finished, b.total, inner))
 			rows--
 		}
 		for i, lane := range b.lanes {
@@ -255,26 +255,4 @@ func courseLane(slot int, p activity.ProgressUpdate, width int) string {
 		name += "  " + styleMuted.Render(truncateDisplay(title, nameWidth-lipgloss.Width(name)-2))
 	}
 	return lead + padRight(name, nameWidth) + " " + renderProgressBar(done, p.TotalUnits, barWidth) + " " + tail
-}
-
-func (b *batchView) laneStrip(limit, width int) string {
-	var strip strings.Builder
-	for i := 0; i < limit; i++ {
-		n := (i+1)*width/limit - i*width/limit
-		if i > 0 && width >= 4*limit {
-			strip.WriteString(styleSubtle.Render("│"))
-			n--
-		}
-		if b.lanes[i].CourseKey == "" {
-			strip.WriteString(styleSubtle.Render(strings.Repeat("┄", n)))
-			continue
-		}
-		p := b.progress[b.lanes[i].CourseKey]
-		done := (p.CompletedUnits + p.FailedUnits) * n / max(1, p.TotalUnits)
-		strip.WriteString(styleSuccess.Render(strings.Repeat("━", done)))
-		if done < n {
-			strip.WriteString(styleAccent.Render("▶") + styleSubtle.Render(strings.Repeat("─", n-done-1)))
-		}
-	}
-	return strip.String()
 }
