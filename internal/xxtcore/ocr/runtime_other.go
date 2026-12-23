@@ -1,4 +1,4 @@
-//go:build !linux || !amd64 || !cgo
+//go:build !cgo || (!linux && !windows && !darwin) || (linux && !amd64) || (windows && !amd64)
 
 package ocr
 
