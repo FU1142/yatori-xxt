@@ -12,9 +12,36 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: release-${{ inputs.tag || github.ref_name }}
+  cancel-in-progress: false
+
 jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.meta.outputs.tag }}
+      prerelease: ${{ steps.meta.outputs.prerelease }}
+    steps:
+      - name: Validate tag and classify release
+        id: meta
+        shell: bash
+        env:
+          RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
+        run: |
+          if [[ ! "$RELEASE_TAG" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-([0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*))?(\+([0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*))?$ ]]; then
+            echo "Unsupported release tag: $RELEASE_TAG" >&2
+            exit 1
+          fi
+          version="${RELEASE_TAG%%+*}"
+          prerelease=false
+          if [[ "$version" == *-* ]]; then prerelease=true; fi
+          echo "tag=$RELEASE_TAG" >> "$GITHUB_OUTPUT"
+          echo "prerelease=$prerelease" >> "$GITHUB_OUTPUT"
+
   build:
-    name: Package ${{ matrix.target }}
+    needs: prepare
+    name: Build ${{ matrix.target }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     strategy:
@@ -22,86 +49,101 @@ jobs:
       matrix:
         include:
           - os: ubuntu-latest
-            target: linux-amd64
+            target: linux-x64
             goos: linux
             goarch: amd64
+            asset_os: linux
+            asset_arch: x64
+            asset_extension: ""
             cgo: "1"
           - os: ubuntu-latest
             target: linux-arm64
             goos: linux
             goarch: arm64
+            asset_os: linux
+            asset_arch: arm64
+            asset_extension: ""
             cgo: "0"
           - os: windows-latest
-            target: windows-amd64
+            target: windows-x64
             goos: windows
             goarch: amd64
-            cgo: "0"
-          - os: macos-latest
-            target: darwin-amd64
+            asset_os: windows
+            asset_arch: x64
+            asset_extension: .exe
+            cgo: "1"
+          - os: macos-15-intel
+            target: macos-x64
             goos: darwin
             goarch: amd64
-            cgo: "0"
+            asset_os: macos
+            asset_arch: x64
+            asset_extension: ""
+            cgo: "1"
           - os: macos-latest
-            target: darwin-arm64
+            target: macos-arm64
             goos: darwin
             goarch: arm64
-            cgo: "0"
+            asset_os: macos
+            asset_arch: arm64
+            asset_extension: ""
+            cgo: "1"
     env:
-      RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
+      RELEASE_TAG: ${{ needs.prepare.outputs.tag }}
       GOOS: ${{ matrix.goos }}
       GOARCH: ${{ matrix.goarch }}
       CGO_ENABLED: ${{ matrix.cgo }}
+      ASSET_NAME: yatori-xxt_${{ needs.prepare.outputs.tag }}_${{ matrix.asset_os }}_${{ matrix.asset_arch }}${{ matrix.asset_extension }}
     steps:
       - uses: actions/checkout@v7.0.1
         with:
-          ref: ${{ inputs.tag || github.ref }}
+          ref: ${{ needs.prepare.outputs.tag }}
           persist-credentials: false
       - uses: actions/setup-go@v7.1.0
         with:
           go-version-file: go.mod
-      - if: matrix.target == 'linux-amd64'
+      - if: matrix.target == 'linux-x64'
         run: go mod verify
-      - name: Build client and package licenses
+      - name: Build client
         shell: bash
         run: |
-          mkdir -p release package
-          binary=yatori-xxt
-          if [[ "$GOOS" == windows ]]; then binary+=.exe; fi
-          go build -trimpath -o "package/$binary" .
-          cp LICENSE package/
-          cp -r internal/xxtcore/ocr/licenses package/
-          if [[ "$GOOS" != windows ]]; then
-            tar -czf "release/yatori-xxt-${{ matrix.target }}.tar.gz" -C package .
-          fi
-      - if: matrix.goos == 'windows'
-        shell: pwsh
-        run: Compress-Archive -Path package/* -DestinationPath release/yatori-xxt-${{ matrix.target }}.zip
+          mkdir -p release
+          go build -trimpath -o "release/$ASSET_NAME" .
       - uses: actions/upload-artifact@v7.0.2
         with:
           name: release-${{ matrix.target }}
-          path: release/*.${{ matrix.goos == 'windows' && 'zip' || 'tar.gz' }}
+          path: release/${{ env.ASSET_NAME }}
           if-no-files-found: error
           retention-days: 14
+
   publish:
-    needs: build
+    needs: [prepare, build]
     runs-on: ubuntu-latest
     permissions:
       contents: write
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
-      RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
+      RELEASE_TAG: ${{ needs.prepare.outputs.tag }}
+      IS_PRERELEASE: ${{ needs.prepare.outputs.prerelease }}
     steps:
       - uses: actions/download-artifact@v8.0.2
         with:
           pattern: release-*
           path: release
           merge-multiple: true
-      - name: Publish archives
+      - name: Publish release assets
         shell: bash
         run: |
           if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
             gh release upload "$RELEASE_TAG" release/* --clobber
+            if [[ "$IS_PRERELEASE" == true ]]; then
+              gh release edit "$RELEASE_TAG" --prerelease=true --latest=false
+            else
+              gh release edit "$RELEASE_TAG" --prerelease=false --latest
+            fi
+          elif [[ "$IS_PRERELEASE" == true ]]; then
+            gh release create "$RELEASE_TAG" release/* --verify-tag --generate-notes --title "$RELEASE_TAG" --prerelease --latest=false
           else
-            gh release create "$RELEASE_TAG" release/* --verify-tag --generate-notes --title "$RELEASE_TAG"
+            gh release create "$RELEASE_TAG" release/* --verify-tag --generate-notes --title "$RELEASE_TAG" --latest
           fi
