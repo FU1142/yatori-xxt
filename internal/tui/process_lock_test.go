@@ -22,7 +22,7 @@ func TestClientDatabaseProcessHelper(t *testing.T) {
 	if mode == "" {
 		return
 	}
-	if err := Run(context.Background(), os.Stdin, os.Stdout, os.Stderr); err != nil {
+	if err := Run(context.Background(), os.Stdin, os.Stdout); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}

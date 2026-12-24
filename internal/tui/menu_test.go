@@ -665,7 +665,7 @@ func TestConcurrentCourseLanes(t *testing.T) {
 		}
 	}
 	m.Update(activity.RunSummary{Err: context.Canceled, CompletedCourses: 1})
-	if !strings.Contains(m.View(), "已取消") || strings.Contains(m.View(), "进行中") {
+	if strings.Count(m.View(), "已取消") != 1 || strings.Contains(m.View(), "进行中") {
 		t.Fatal(m.View())
 	}
 }

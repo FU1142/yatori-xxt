@@ -112,9 +112,7 @@ func (m *appModel) updateBatch(msg tea.Msg) tea.Cmd {
 				b.logs = append(b.logs, "失败  "+safeLog(line))
 			}
 		}
-		if errors.Is(v.Err, context.Canceled) {
-			b.logs = append(b.logs, "已取消")
-		} else if v.Err != nil && len(v.Failures) == 0 {
+		if v.Err != nil && !errors.Is(v.Err, context.Canceled) && len(v.Failures) == 0 {
 			b.logs = append(b.logs, "失败  "+safeLog(v.Err.Error()))
 		}
 	}

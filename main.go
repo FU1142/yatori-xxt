@@ -32,7 +32,7 @@ func main() {
 	} else if len(os.Args) >= 2 && os.Args[1] != "mcp" {
 		err = cli.Run(ctx, os.Args[1:], os.Stdin, os.Stdout, os.Stderr)
 	} else {
-		err = tui.Run(ctx, os.Stdin, os.Stdout, os.Stderr)
+		err = tui.Run(ctx, os.Stdin, os.Stdout)
 	}
 	stop()
 	if err != nil {
