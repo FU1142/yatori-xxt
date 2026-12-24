@@ -53,6 +53,24 @@ func TestProgressShapeAndBounds(t *testing.T) {
 	}
 }
 
+func TestFixedDarkTheme(t *testing.T) {
+	profile, dark := lipgloss.ColorProfile(), lipgloss.HasDarkBackground()
+	t.Cleanup(func() {
+		lipgloss.SetColorProfile(profile)
+		lipgloss.SetHasDarkBackground(dark)
+	})
+	lipgloss.SetColorProfile(termenv.TrueColor)
+	render := func() string {
+		return styleText.Render("正文") + renderProgressBar(5, 10, 24) + renderProgressBar(10, 10, 24)
+	}
+	lipgloss.SetHasDarkBackground(true)
+	want := render()
+	lipgloss.SetHasDarkBackground(false)
+	if render() != want || !strings.HasPrefix(want, lipgloss.NewStyle().Foreground(lipgloss.Color("#CDD6F4")).Render("正文")) {
+		t.Fatal("正文和进度条应始终使用深色主题")
+	}
+}
+
 func TestProgressGradientAndCompactCourseWidth(t *testing.T) {
 	profile := lipgloss.ColorProfile()
 	lipgloss.SetColorProfile(termenv.TrueColor)

@@ -13,24 +13,24 @@ import (
 )
 
 var (
-	colorPrimary   = lipgloss.AdaptiveColor{Light: "#4F46E5", Dark: "#89B4FA"}
-	colorPrimaryBg = lipgloss.AdaptiveColor{Light: "#E0E7FF", Dark: "#263150"}
-	colorAccent    = lipgloss.AdaptiveColor{Light: "#7C3AED", Dark: "#CBA6F7"}
-	colorSecondary = lipgloss.AdaptiveColor{Light: "#0284C7", Dark: "#74C7EC"}
-	colorSuccess   = lipgloss.AdaptiveColor{Light: "#059669", Dark: "#A6E3A1"}
-	colorSuccessBg = lipgloss.AdaptiveColor{Light: "#DCFCE7", Dark: "#173428"}
-	colorWarning   = lipgloss.AdaptiveColor{Light: "#D97706", Dark: "#FAB387"}
-	colorWarningBg = lipgloss.AdaptiveColor{Light: "#FEF3C7", Dark: "#3B2817"}
-	colorDanger    = lipgloss.AdaptiveColor{Light: "#DC2626", Dark: "#F38BA8"}
-	colorDangerBg  = lipgloss.AdaptiveColor{Light: "#FEE2E2", Dark: "#3F1C27"}
+	colorPrimary   = lipgloss.Color("#89B4FA")
+	colorPrimaryBg = lipgloss.Color("#263150")
+	colorAccent    = lipgloss.Color("#CBA6F7")
+	colorSecondary = lipgloss.Color("#74C7EC")
+	colorSuccess   = lipgloss.Color("#A6E3A1")
+	colorSuccessBg = lipgloss.Color("#173428")
+	colorWarning   = lipgloss.Color("#FAB387")
+	colorWarningBg = lipgloss.Color("#3B2817")
+	colorDanger    = lipgloss.Color("#F38BA8")
+	colorDangerBg  = lipgloss.Color("#3F1C27")
 
-	colorText       = lipgloss.AdaptiveColor{Light: "#1E293B", Dark: "#CDD6F4"}
-	colorTextStrong = lipgloss.AdaptiveColor{Light: "#0F172A", Dark: "#F5F7FF"}
-	colorMuted      = lipgloss.AdaptiveColor{Light: "#64748B", Dark: "#9399B2"}
-	colorSubtle     = lipgloss.AdaptiveColor{Light: "#94A3B8", Dark: "#6C7086"}
-	colorBorder     = lipgloss.AdaptiveColor{Light: "#CBD5E1", Dark: "#454B66"}
-	colorSurface    = lipgloss.AdaptiveColor{Light: "#F1F5F9", Dark: "#1E2030"}
-	colorSurfaceHi  = lipgloss.AdaptiveColor{Light: "#E2E8F0", Dark: "#2B3048"}
+	colorText       = lipgloss.Color("#CDD6F4")
+	colorTextStrong = lipgloss.Color("#F5F7FF")
+	colorMuted      = lipgloss.Color("#9399B2")
+	colorSubtle     = lipgloss.Color("#6C7086")
+	colorBorder     = lipgloss.Color("#454B66")
+	colorSurface    = lipgloss.Color("#1E2030")
+	colorSurfaceHi  = lipgloss.Color("#2B3048")
 	colorDarkText   = lipgloss.Color("#11111B")
 )
 
@@ -249,20 +249,14 @@ func renderProgressBar(done, total, width int) string {
 	if total > 0 {
 		percent = min(1, max(0, float64(done)/float64(total)))
 	}
-	start, end, empty := "#7C3AED", "#74C7EC", colorBorder.Dark
-	if !lipgloss.HasDarkBackground() {
-		start, end, empty = "#4F46E5", "#0284C7", colorBorder.Light
-	}
+	start, end := "#7C3AED", string(colorSecondary)
 	if percent == 1 {
-		start, end = "#34D399", "#A6E3A1"
-		if !lipgloss.HasDarkBackground() {
-			start, end = "#047857", "#10B981"
-		}
+		start, end = "#34D399", string(colorSuccess)
 	}
 	bar := progress.New(progress.WithWidth(width), progress.WithoutPercentage(),
 		progress.WithFillCharacters('▰', '▱'), progress.WithScaledGradient(start, end),
 		progress.WithColorProfile(lipgloss.ColorProfile()))
-	bar.EmptyColor = empty
+	bar.EmptyColor = string(colorBorder)
 	return bar.ViewAs(percent)
 }
 
