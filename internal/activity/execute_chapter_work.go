@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/yatori-dev/yatori-xxt/internal/config"
 	"github.com/yatori-dev/yatori-xxt/internal/xxtcore/aggregation"
 	xuexitongApi "github.com/yatori-dev/yatori-xxt/internal/xxtcore/api"
 	qcore "github.com/yatori-dev/yatori-xxt/internal/xxtcore/question"
@@ -154,7 +155,7 @@ func (activity *XXTActivity) answerChapterWork(ctx context.Context, remoteSessio
 	ensureQuestionAnswerMaps(question)
 	defer func() {
 		if r := recover(); r != nil {
-			err = fmt.Errorf("学习通内置 AI 答题异常: %v", r)
+			err = fmt.Errorf("章节测试答题异常: %v", r)
 		}
 	}()
 	var answerErrors []error
@@ -179,19 +180,19 @@ func (activity *XXTActivity) answerChapterWork(ctx context.Context, remoteSessio
 			answerErrors = append(answerErrors, fmt.Errorf("题目 %s: 题目内容为空，跳过 AI 请求", qid))
 			return
 		}
-		if answers, ok := activity.lookupQuestionBank(ctx, chapterBankQuestion(text, qcore.Index(questionType), setter), "qid="+qid); ok {
-			if normalized, err := normalizeChapterAnswer(setter, answers); err == nil {
-				setter.SetAnswers(normalized)
-				return
-			} else {
-				activity.log("题库章节答案校验失败，回退 AI: " + err.Error())
+		switch activity.Settings.AnswerMode {
+		case config.AnswerBank:
+			answers, err := activity.lookupQuestionBank(ctx, chapterBankQuestion(text, qcore.Index(questionType), setter))
+			if err == nil {
+				answers, err = normalizeChapterAnswer(setter, answers)
 			}
-		}
-		if ctx.Err() != nil {
-			answerErrors = append(answerErrors, ctx.Err())
+			if err != nil {
+				answerErrors = append(answerErrors, fmt.Errorf("题目 %s 题库作答失败: %w", qid, err))
+				return
+			}
+			setter.SetAnswers(answers)
 			return
-		}
-		if activity.Settings.AIBaseURL != "" {
+		case config.AnswerCustom:
 			raw, externalErr := qcore.Chat(ctx, activity.Settings, message)
 			if externalErr == nil {
 				var parsed []string
@@ -207,10 +208,8 @@ func (activity *XXTActivity) answerChapterWork(ctx context.Context, remoteSessio
 				}
 			}
 			activity.log(fmt.Sprintf("章节测试外部 AI 失败: qid=%s reason=%s", qid, externalErr))
-			if ctx.Err() != nil {
-				answerErrors = append(answerErrors, ctx.Err())
-				return
-			}
+			answerErrors = append(answerErrors, fmt.Errorf("题目 %s 外部 AI 失败: %w", qid, externalErr))
+			return
 		}
 		for attempt := 0; attempt < 2; attempt++ {
 			requestBody, _ := json.Marshal(message)

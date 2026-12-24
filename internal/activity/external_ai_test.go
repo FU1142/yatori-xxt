@@ -14,10 +14,10 @@ import (
 )
 
 func testAIActivity(url string) *XXTActivity {
-	return &XXTActivity{Settings: config.AppConfig{AIBaseURL: url, AIProtocol: config.Responses, AIKey: "key", AIModel: "model"}}
+	return &XXTActivity{Settings: config.AppConfig{AnswerMode: config.AnswerCustom, AIBaseURL: url, AIProtocol: config.Responses, AIKey: "key", AIModel: "model"}}
 }
 
-func TestChapterExternalAISuccessAndFallback(t *testing.T) {
+func TestChapterExternalAIDoesNotFallBack(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write([]byte(`{"output_text":"[\"甲\"]"}`))
 	}))
@@ -42,7 +42,15 @@ func TestChapterExternalAISuccessAndFallback(t *testing.T) {
 	}))
 	defer failing.Close()
 	question.Choice[0].Answers = nil
-	if err := testAIActivity(failing.URL).answerChapterWork(context.Background(), &api.Session{}, &question); err != nil {
+	if err := testAIActivity(failing.URL).answerChapterWork(context.Background(), &api.Session{}, &question); err == nil {
+		t.Fatal("expected external AI failure")
+	}
+	if builtinCalls != 0 || len(question.Choice[0].Answers) != 0 {
+		t.Fatalf("fallback: builtinCalls=%d answers=%v", builtinCalls, question.Choice[0].Answers)
+	}
+	activity := testAIActivity(server.URL)
+	activity.Settings.AnswerMode = config.AnswerBuiltin
+	if err := activity.answerChapterWork(t.Context(), &api.Session{}, &question); err != nil {
 		t.Fatal(err)
 	}
 	if builtinCalls != 1 || question.Choice[0].Answers[0] != "乙" {
@@ -56,17 +64,12 @@ func TestChapterExternalAIValidationFailureDoesNotLogResponseBody(t *testing.T) 
 		_, _ = w.Write([]byte(body))
 	}))
 	defer server.Close()
-	old := getXXTAIAnswerResultAction
-	t.Cleanup(func() { getXXTAIAnswerResultAction = old })
-	getXXTAIAnswerResultAction = func(context.Context, *api.Session, string, string, string, question.AIChatMessages) (api.XXTAIAnswerResult, error) {
-		return api.XXTAIAnswerResult{Answers: []string{"甲"}}, nil
-	}
 	activity := testAIActivity(server.URL)
 	var logs []string
 	activity.SetLogger(func(line string) { logs = append(logs, line) })
 	question := api.Question{Choice: []api.ChoiceQue{{Type: question.SingleChoice, Qid: "qid-2", Text: "题目", Options: map[string]string{"A": "甲"}}}}
-	if err := activity.answerChapterWork(context.Background(), &api.Session{}, &question); err != nil {
-		t.Fatal(err)
+	if err := activity.answerChapterWork(context.Background(), &api.Session{}, &question); err == nil {
+		t.Fatal("expected validation failure")
 	}
 	text := strings.Join(logs, "\n")
 	if strings.Contains(text, "token=raw-value") {

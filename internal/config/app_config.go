@@ -10,12 +10,16 @@ import (
 
 const (
 	MaxWorkerCount  = 32
+	AnswerBuiltin   = "builtin"
+	AnswerCustom    = "custom"
+	AnswerBank      = "bank"
 	ChatCompletions = "chat_completions"
 	Responses       = "responses"
 )
 
 type AppConfig struct {
 	WorkerCount     int
+	AnswerMode      string `gorm:"not null;default:builtin"`
 	QuestionBankURL string
 	AIBaseURL       string
 	AIKey           string
@@ -24,21 +28,31 @@ type AppConfig struct {
 }
 
 func DefaultAppConfig() AppConfig {
-	return AppConfig{WorkerCount: DefaultWorkerCount, AIProtocol: ChatCompletions}
+	return AppConfig{AnswerMode: AnswerBuiltin, WorkerCount: DefaultWorkerCount, AIProtocol: ChatCompletions}
 }
 
 func (cfg AppConfig) Validate() error {
 	if cfg.WorkerCount < 1 || cfg.WorkerCount > MaxWorkerCount {
 		return fmt.Errorf("并发数应为 1 到 %d", MaxWorkerCount)
 	}
-	if cfg.QuestionBankURL != "" && !validHTTPURL(cfg.QuestionBankURL) {
-		return errors.New("题库地址必须是有效的 HTTP 或 HTTPS URL")
+	switch cfg.AnswerMode {
+	case AnswerBuiltin:
+		return nil
+	case AnswerBank:
+		if !validHTTPURL(cfg.QuestionBankURL) {
+			return errors.New("题库地址必须是有效的 HTTP 或 HTTPS URL")
+		}
+		return nil
+	case AnswerCustom:
+		return cfg.validateCustomAI()
+	default:
+		return errors.New("题目作答仅支持 builtin、custom 或 bank")
 	}
+}
+
+func (cfg AppConfig) validateCustomAI() error {
 	if cfg.AIProtocol != Responses && cfg.AIProtocol != ChatCompletions {
 		return errors.New("AI 协议仅支持 Chat Completions 和 Responses")
-	}
-	if cfg.AIBaseURL == "" && cfg.AIModel == "" && cfg.AIKey == "" {
-		return nil
 	}
 	if !validHTTPURL(cfg.AIBaseURL) {
 		return errors.New("AI 地址必须是有效的 HTTP 或 HTTPS URL")

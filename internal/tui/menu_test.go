@@ -209,6 +209,23 @@ func TestMenuLoginAndReopen(t *testing.T) {
 	}
 }
 
+func TestSettingsUpgradeDefaultsToBuiltin(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "local.db")
+	t.Run("previous schema", func(t *testing.T) {
+		c := testClient(t, path)
+		if err := c.db.Exec("UPDATE settings SET question_bank_url = 'https://bank.example'").Error; err != nil {
+			t.Fatal(err)
+		}
+		if err := c.db.Exec("ALTER TABLE settings DROP COLUMN answer_mode").Error; err != nil {
+			t.Fatal(err)
+		}
+	})
+	s := testClient(t, path).settings
+	if s.AnswerMode != config.AnswerBuiltin || s.QuestionBankURL != "https://bank.example" {
+		t.Fatal("unexpected migrated settings")
+	}
+}
+
 func TestSettingsFormSQLite(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "local.db")
 	t.Run("save", func(t *testing.T) {
@@ -221,8 +238,20 @@ func TestSettingsFormSQLite(t *testing.T) {
 			t.Fatal("invalid worker count saved")
 		}
 		m.fields[0].SetValue("6")
-		press(m, "down", "http://localhost:8080/bank", "down", "https://ai.example/v1", "down", "key-do-not-show", "down", "model", "down", "right")
-		if strings.Contains(m.View(), "key-do-not-show") || !strings.Contains(m.View(), "Responses") {
+		if view := m.View(); !strings.Contains(view, "题目作答") || !strings.Contains(view, "学习通内置AI") || strings.Contains(view, "AI 地址") || strings.Contains(view, "题库 URL") {
+			t.Fatal(view)
+		}
+		press(m, "down", "left", "down", "http://localhost:8080/bank")
+		if view := m.View(); !strings.Contains(view, "题库 URL") || strings.Contains(view, "AI 地址") {
+			t.Fatal(view)
+		}
+		press(m, "enter")
+		if c.settings.AnswerMode != config.AnswerBank {
+			t.Fatal(m.notice)
+		}
+		m.openSettings()
+		press(m, "down", "left", "down", "https://ai.example/v1", "down", "key-do-not-show", "down", "model", "down", "right")
+		if strings.Contains(m.View(), "题库 URL") || strings.Contains(m.View(), "key-do-not-show") || !strings.Contains(m.View(), "Responses") {
 			t.Fatal("AI form not masked or wrong protocol")
 		}
 		press(m, "enter")
@@ -231,7 +260,7 @@ func TestSettingsFormSQLite(t *testing.T) {
 		}
 	})
 	s := testClient(t, path).settings
-	if s.WorkerCount != 6 || s.AIBaseURL != "https://ai.example/v1" || s.AIProtocol != config.Responses || s.AIModel != "model" || s.AIKey != "key-do-not-show" || s.QuestionBankURL != "http://localhost:8080/bank" {
+	if s.AnswerMode != config.AnswerCustom || s.WorkerCount != 6 || s.AIBaseURL != "https://ai.example/v1" || s.AIProtocol != config.Responses || s.AIModel != "model" || s.AIKey != "key-do-not-show" || s.QuestionBankURL != "http://localhost:8080/bank" {
 		t.Fatal("missing settings")
 	}
 }
@@ -507,8 +536,11 @@ func TestTerminalLayouts(t *testing.T) {
 	if m.modal != modalSettings {
 		t.Fatal(m.View())
 	}
-	m.fields[1].SetValue("http://localhost/" + strings.Repeat("a", 70))
+	press(m, "down", "left", "down")
+	m.fields[bankField].SetValue("http://localhost/" + strings.Repeat("a", 70))
 	check("settings")
+	press(m, "up", "left")
+	check("custom AI settings")
 	press(m, "esc", " ", "down", " ", "enter")
 	if m.modal != modalStart {
 		t.Fatal(m.View())

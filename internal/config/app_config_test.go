@@ -4,7 +4,7 @@ import "testing"
 
 func TestAppConfigValidation(t *testing.T) {
 	cfg := DefaultAppConfig()
-	if cfg.WorkerCount != 3 || cfg.AIProtocol != ChatCompletions || cfg.Validate() != nil {
+	if cfg.AnswerMode != AnswerBuiltin || cfg.WorkerCount != 3 || cfg.AIProtocol != ChatCompletions || cfg.Validate() != nil {
 		t.Fatalf("defaults: %+v", cfg)
 	}
 	for _, n := range []int{-1, 0, MaxWorkerCount + 1} {
@@ -14,6 +14,13 @@ func TestAppConfigValidation(t *testing.T) {
 		}
 	}
 	cfg.WorkerCount = MaxWorkerCount
+	for _, mode := range []string{"unknown", AnswerBank, AnswerCustom} {
+		cfg.AnswerMode = mode
+		if cfg.Validate() == nil {
+			t.Errorf("accepted mode %q without configuration", mode)
+		}
+	}
+	cfg.AnswerMode = AnswerBank
 	for _, u := range []string{"http://localhost:5000/search", "https://bank.example.test", "http://[::1]:8080/api"} {
 		cfg.QuestionBankURL = u
 		if err := cfg.Validate(); err != nil {
@@ -26,7 +33,7 @@ func TestAppConfigValidation(t *testing.T) {
 			t.Errorf("allowed %s", u)
 		}
 	}
-	cfg.QuestionBankURL = ""
+	cfg.AnswerMode = AnswerCustom
 	cfg.AIBaseURL = "http://localhost:11434"
 	if cfg.Validate() == nil {
 		t.Error("accepted missing model")
@@ -46,5 +53,9 @@ func TestAppConfigValidation(t *testing.T) {
 	cfg.AIBaseURL = "broken"
 	if cfg.Validate() == nil {
 		t.Error("accepted broken AI URL")
+	}
+	cfg.AnswerMode = AnswerBuiltin
+	if err := cfg.Validate(); err != nil {
+		t.Fatal(err)
 	}
 }

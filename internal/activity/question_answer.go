@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/yatori-dev/yatori-xxt/internal/config"
 	"github.com/yatori-dev/yatori-xxt/internal/xxtcore/aggregation"
 	xuexitongApi "github.com/yatori-dev/yatori-xxt/internal/xxtcore/api"
 	qcore "github.com/yatori-dev/yatori-xxt/internal/xxtcore/question"
@@ -76,14 +77,18 @@ func (e *examQuestionContext) WriteInternalAIAnswer(remoteSession *xuexitongApi.
 
 func (activity *XXTActivity) answerQuestionWithAI(ctx context.Context, remoteSession *xuexitongApi.Session, questionCtx aiQuestionContext, isExam bool, logKind, courseName, itemName string, index int) error {
 	question := questionCtx.GetQuestion()
-	if answers, ok := activity.lookupQuestionBank(ctx, courseBankQuestion(question.Content, questionCtx.GetQType(), question.Options, isExam), fmt.Sprintf("[%s][%s][%s] question=%d", courseName, logKind, itemName, index)); ok {
-		questionCtx.SetAnswers(answers)
-		return nil
-	}
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	if activity.Settings.AIBaseURL != "" {
+	switch activity.Settings.AnswerMode {
+	case config.AnswerBank:
+		answers, err := activity.lookupQuestionBank(ctx, courseBankQuestion(question.Content, questionCtx.GetQType(), question.Options, isExam))
+		if err != nil {
+			return fmt.Errorf("第 %d 题: %w", index, err)
+		}
+		questionCtx.SetAnswers(answers)
+		return nil
+	case config.AnswerCustom:
 		raw, err := qcore.Chat(ctx, activity.Settings, qcore.BuildAiQuestionMessage(question))
 		if err == nil {
 			var answers []string
@@ -94,6 +99,7 @@ func (activity *XXTActivity) answerQuestionWithAI(ctx context.Context, remoteSes
 			}
 		}
 		activity.log(fmt.Sprintf("[%s][%s][%s] 外部 AI 失败: question=%d error=%s", courseName, logKind, itemName, index, err))
+		return fmt.Errorf("第 %d 题外部 AI 失败: %w", index, err)
 	}
 	const maxAttempts = 3
 	for attempt := 1; attempt <= maxAttempts; attempt++ {

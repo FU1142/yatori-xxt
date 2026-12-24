@@ -280,6 +280,7 @@ func configCommand(app *application.App, args []string) (any, error) {
 	f := flag.NewFlagSet("config set", flag.ContinueOnError)
 	f.SetOutput(io.Discard)
 	f.IntVar(&cfg.WorkerCount, "workers", cfg.WorkerCount, "并发数")
+	f.StringVar(&cfg.AnswerMode, "answer-mode", cfg.AnswerMode, "题目作答：builtin 学习通内置AI、custom 自定义AI、bank 题库")
 	f.StringVar(&cfg.QuestionBankURL, "question-bank-url", cfg.QuestionBankURL, "题库地址")
 	f.StringVar(&cfg.AIBaseURL, "ai-base-url", cfg.AIBaseURL, "AI API 地址")
 	f.StringVar(&cfg.AIKey, "ai-key", cfg.AIKey, "AI 密钥")

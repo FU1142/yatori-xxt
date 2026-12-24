@@ -11,26 +11,23 @@ import (
 	qcore "github.com/yatori-dev/yatori-xxt/internal/xxtcore/question"
 )
 
-func (activity *XXTActivity) lookupQuestionBank(ctx context.Context, question questionbank.Question, label string) ([]string, bool) {
-	endpoint := activity.Settings.QuestionBankURL
-	if endpoint == "" || ctx.Err() != nil {
-		return nil, false
+func (activity *XXTActivity) lookupQuestionBank(ctx context.Context, question questionbank.Question) ([]string, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
 	}
 	search := activity.searchQuestionBank
 	if search == nil {
 		search = questionbank.Search
 	}
-	result, err := search(ctx, endpoint, question)
+	result, err := search(ctx, activity.Settings.QuestionBankURL, question)
 	if err != nil {
-		activity.log(fmt.Sprintf("%s 题库查询失败: %v", label, err))
-		return nil, false
+		return nil, fmt.Errorf("题库查询失败: %w", err)
 	}
 	answers, err := questionbank.DecodeAnswers(question, result)
 	if err != nil {
-		activity.log(fmt.Sprintf("%s 题库答案无效: %v", label, err))
-		return nil, false
+		return nil, fmt.Errorf("题库答案无效: %w", err)
 	}
-	return answers, true
+	return answers, nil
 }
 
 func chapterBankQuestion(text string, kind qcore.QType, setter api.AnswerSetter) questionbank.Question {

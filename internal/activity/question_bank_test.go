@@ -9,6 +9,7 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/yatori-dev/yatori-xxt/internal/config"
 	"github.com/yatori-dev/yatori-xxt/internal/questionbank"
 	"github.com/yatori-dev/yatori-xxt/internal/xxtcore/aggregation"
 	api "github.com/yatori-dev/yatori-xxt/internal/xxtcore/api"
@@ -17,6 +18,7 @@ import (
 
 func testQuestionBankActivity(search questionBankSearch, aiURL string) *XXTActivity {
 	activity := testAIActivity(aiURL)
+	activity.Settings.AnswerMode = config.AnswerBank
 	activity.Settings.QuestionBankURL = "http://localhost:9000/search"
 	activity.searchQuestionBank = search
 	return activity
@@ -46,7 +48,7 @@ func TestChapterQuestionBankHasPriority(t *testing.T) {
 	}
 }
 
-func TestQuestionBankValidationFailureFallsBackToExternalAI(t *testing.T) {
+func TestQuestionBankValidationFailureDoesNotFallBackToExternalAI(t *testing.T) {
 	var bankCalls atomic.Int32
 	var aiCalls atomic.Int32
 	aiServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
@@ -59,10 +61,10 @@ func TestQuestionBankValidationFailureFallsBackToExternalAI(t *testing.T) {
 		return questionbank.Result{Data: json.RawMessage(`"不存在的选项"`)}, nil
 	}, aiServer.URL)
 	question := api.Question{Choice: []api.ChoiceQue{{Type: qcore.SingleChoice, Qid: "1", Text: "题目", Options: map[string]string{"A": "甲", "B": "乙"}}}}
-	if err := activity.answerChapterWork(context.Background(), &api.Session{}, &question); err != nil {
-		t.Fatal(err)
+	if err := activity.answerChapterWork(context.Background(), &api.Session{}, &question); err == nil {
+		t.Fatal("expected bank validation failure")
 	}
-	if bankCalls.Load() != 1 || aiCalls.Load() != 1 || !reflect.DeepEqual(question.Choice[0].Answers, []string{"乙"}) {
+	if bankCalls.Load() != 1 || aiCalls.Load() != 0 || len(question.Choice[0].Answers) != 0 {
 		t.Fatalf("bankCalls=%d aiCalls=%d answers=%v", bankCalls.Load(), aiCalls.Load(), question.Choice[0].Answers)
 	}
 }
@@ -96,7 +98,7 @@ func TestWorkAndExamQuestionBankSuccess(t *testing.T) {
 	}
 }
 
-func TestQuestionBankWithoutURLPreservesExistingExternalAIPath(t *testing.T) {
+func TestCustomAIIgnoresSavedQuestionBank(t *testing.T) {
 	var aiCalls atomic.Int32
 	aiServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		aiCalls.Add(1)
@@ -104,8 +106,9 @@ func TestQuestionBankWithoutURLPreservesExistingExternalAIPath(t *testing.T) {
 	}))
 	defer aiServer.Close()
 	activity := testAIActivity(aiServer.URL)
+	activity.Settings.QuestionBankURL = "http://localhost:9000/search"
 	activity.searchQuestionBank = func(context.Context, string, questionbank.Question) (questionbank.Result, error) {
-		t.Fatal("unconfigured question bank must not make a search request")
+		t.Fatal("inactive question bank must not make a search request")
 		return questionbank.Result{}, nil
 	}
 	question := api.Question{Choice: []api.ChoiceQue{{Type: qcore.SingleChoice, Qid: "1", Text: "题目", Options: map[string]string{"A": "甲"}}}}

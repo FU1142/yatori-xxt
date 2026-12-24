@@ -1,35 +1,63 @@
 package tui
 
 import (
+	"slices"
 	"strconv"
 	"strings"
 
 	"github.com/charmbracelet/bubbles/textinput"
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/lipgloss"
 	"github.com/yatori-dev/yatori-xxt/internal/config"
 )
 
+const (
+	workerField = iota
+	bankField
+	addressField
+	keyField
+	modelField
+	modeField
+	protocolField
+)
+
+var answerModes = []string{config.AnswerBuiltin, config.AnswerCustom, config.AnswerBank}
+
 type settingsForm struct {
-	fields   [5]textinput.Model
-	protocol string
-	field    int
+	answerMode string
+	fields     [modeField]textinput.Model
+	protocol   string
+	field      int
+}
+
+func (s *settingsForm) settingsRows() []int {
+	rows := []int{workerField, modeField}
+	switch s.answerMode {
+	case config.AnswerCustom:
+		return append(rows, addressField, keyField, modelField, protocolField)
+	case config.AnswerBank:
+		return append(rows, bankField)
+	}
+	return rows
 }
 
 func (m *appModel) openSettings() tea.Cmd {
 	s := m.client.settings
 	m.modal = modalSettings
-	m.settingsForm = settingsForm{protocol: s.AIProtocol}
+	m.settingsForm = settingsForm{answerMode: s.AnswerMode, protocol: s.AIProtocol}
 	for i, value := range []string{strconv.Itoa(s.WorkerCount), s.QuestionBankURL, s.AIBaseURL, s.AIKey, s.AIModel} {
-		placeholder := "选填"
-		if i == 0 {
+		placeholder := "必填"
+		if i == keyField {
+			placeholder = "选填"
+		} else if i == workerField {
 			placeholder = ""
 		}
-		f := newInput(placeholder, 2048, 30, i == 3)
+		f := newInput(placeholder, 2048, 30, i == keyField)
 		f.SetValue(value)
 		m.fields[i] = f
 	}
 	m.resizeSettings()
-	return m.fields[0].Focus()
+	return m.fields[workerField].Focus()
 }
 
 func (m *appModel) resizeSettings() {
@@ -39,15 +67,18 @@ func (m *appModel) resizeSettings() {
 }
 
 func (m *appModel) updateSettingsField(msg tea.Msg) tea.Cmd {
-	if m.field == len(m.fields) {
+	field := m.settingsRows()[m.field]
+	if field >= len(m.fields) {
 		return nil
 	}
 	var cmd tea.Cmd
-	m.fields[m.field], cmd = m.fields[m.field].Update(msg)
+	m.fields[field], cmd = m.fields[field].Update(msg)
 	return cmd
 }
 
 func (m *appModel) updateSettings(msg tea.KeyMsg) tea.Cmd {
+	rows := m.settingsRows()
+	field := rows[m.field]
 	key := msg.String()
 	switch key {
 	case "esc":
@@ -55,13 +86,23 @@ func (m *appModel) updateSettings(msg tea.KeyMsg) tea.Cmd {
 		m.settingsForm = settingsForm{}
 	case "enter":
 		val := func(i int) string { return strings.TrimSpace(m.fields[i].Value()) }
-		n, err := strconv.Atoi(val(0))
+		n, err := strconv.Atoi(val(workerField))
 		if err != nil {
 			m.notice = "并发数需为整数"
 			return nil
 		}
 		settings := m.client.settings
-		settings.AppConfig = config.AppConfig{WorkerCount: n, QuestionBankURL: val(1), AIBaseURL: val(2), AIKey: val(3), AIModel: val(4), AIProtocol: m.protocol}
+		settings.WorkerCount = n
+		settings.AnswerMode = m.answerMode
+		switch m.answerMode {
+		case config.AnswerCustom:
+			settings.AIBaseURL = val(addressField)
+			settings.AIKey = val(keyField)
+			settings.AIModel = val(modelField)
+			settings.AIProtocol = m.protocol
+		case config.AnswerBank:
+			settings.QuestionBankURL = val(bankField)
+		}
 		if err := m.client.saveSettings(settings); err != nil {
 			m.notice = err.Error()
 			return nil
@@ -70,26 +111,37 @@ func (m *appModel) updateSettings(msg tea.KeyMsg) tea.Cmd {
 		m.settingsForm = settingsForm{}
 		m.notice = "已保存"
 	case "tab", "down", "up", "shift+tab":
-		if m.field < len(m.fields) {
-			m.fields[m.field].Blur()
+		if field < len(m.fields) {
+			m.fields[field].Blur()
 		}
-		size := len(m.fields) + 1
+		size := len(rows)
 		step := 1
 		if key == "up" || key == "shift+tab" {
 			step = size - 1
 		}
 		m.field = (m.field + step) % size
-		if m.field < len(m.fields) {
-			return m.fields[m.field].Focus()
+		field = rows[m.field]
+		if field < len(m.fields) {
+			return m.fields[field].Focus()
 		}
 	default:
-		if m.field == len(m.fields) && (key == "left" || key == "right" || key == " ") {
-			if m.protocol == config.ChatCompletions {
-				m.protocol = config.Responses
-			} else {
-				m.protocol = config.ChatCompletions
+		if key == "left" || key == "right" || key == " " {
+			switch field {
+			case modeField:
+				step := 1
+				if key == "left" {
+					step = len(answerModes) - 1
+				}
+				m.answerMode = answerModes[(slices.Index(answerModes, m.answerMode)+step)%len(answerModes)]
+				return nil
+			case protocolField:
+				if m.protocol == config.ChatCompletions {
+					m.protocol = config.Responses
+				} else {
+					m.protocol = config.ChatCompletions
+				}
+				return nil
 			}
-			return nil
 		}
 		return m.updateSettingsField(msg)
 	}
@@ -103,8 +155,10 @@ func (m *appModel) settingsView() (string, []string) {
 	if m.contentHeight() >= 11 {
 		lines = append(lines, stylePanelTitle.Render("设置"), styleHeaderRule.Render(strings.Repeat("─", inner)))
 	}
-	for i, name := range []string{"并发数", "题库 URL", "AI 地址", "AI 密钥", "AI 模型", "AI 协议"} {
-		focused := i == m.field
+	names := [...]string{"并发数", "题库 URL", "AI 地址", "AI 密钥", "AI 模型", "题目作答", "AI 协议"}
+	for row, i := range m.settingsRows() {
+		name := names[i]
+		focused := row == m.field
 		var label string
 		if focused {
 			label = styleAccent.Render("  " + padRight(name, 10))
@@ -118,22 +172,14 @@ func (m *appModel) settingsView() (string, []string) {
 				prompt = "▎ "
 			}
 			value = renderInputView(m.fields[i], prompt, focused, max(8, inner-12))
+		} else if i == modeField {
+			value = settingTabs(inner-12, slices.Index(answerModes, m.answerMode), "学习通内置AI", "自定义AI", "题库")
 		} else {
-			chatStyle, respStyle := styleTabInactive, styleTabInactive
+			selected := 0
 			if m.protocol == config.Responses {
-				respStyle = styleTabActive
-			} else {
-				chatStyle = styleTabActive
+				selected = 1
 			}
-			if inner-12 >= 32 {
-				value = chatStyle.Render("Chat Completions") + " " + respStyle.Render("Responses")
-			} else {
-				name := "Chat Completions"
-				if m.protocol == config.Responses {
-					name = "Responses"
-				}
-				value = styleTabActiveCompact.Render(truncateDisplay(name, max(4, inner-12)))
-			}
+			value = settingTabs(inner-12, selected, "Chat Completions", "Responses")
 		}
 		lines = append(lines, label+value)
 	}
@@ -141,6 +187,22 @@ func (m *appModel) settingsView() (string, []string) {
 		keyHint("Enter", "保存"),
 		keyHint("Esc", "取消"),
 		keyHint("↑↓", "移动"),
-		keyHint("←→", "协议"),
+		keyHint("←→", "切换"),
 	}
+}
+
+func settingTabs(width, selected int, names ...string) string {
+	tabs := make([]string, len(names))
+	for i, name := range names {
+		style := styleTabInactive
+		if i == selected {
+			style = styleTabActive
+		}
+		tabs[i] = style.Render(name)
+	}
+	line := strings.Join(tabs, " ")
+	if lipgloss.Width(line) <= width {
+		return line
+	}
+	return styleTabActiveCompact.Render(truncateDisplay(names[selected], max(4, width)))
 }
