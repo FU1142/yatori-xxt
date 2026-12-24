@@ -39,7 +39,7 @@ func TestSMSSendKeepsQRAndEnforcesCooldown(t *testing.T) {
 	if _, cmd := m.Update(keyMsg("enter")); cmd != nil {
 		t.Fatal("cooldown allowed a second SMS command")
 	}
-	if !strings.Contains(m.loginError, "请等待") {
+	if !strings.Contains(m.loginError, "秒后可重发") {
 		t.Fatalf("cooldown error = %q", m.loginError)
 	}
 

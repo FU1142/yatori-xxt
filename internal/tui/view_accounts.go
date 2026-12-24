@@ -100,7 +100,7 @@ func (m *appModel) updateAccounts(key string) tea.Cmd {
 
 func (m *appModel) renderAccountsView() string {
 	w := min(m.width-6, 64)
-	header := stylePanelTitle.Render("账号管理") + " " + styleBadgeMuted.Render(fmt.Sprintf("%d", len(m.accounts)))
+	header := stylePanelTitle.Render("账号") + " " + styleBadgeMuted.Render(fmt.Sprintf("%d", len(m.accounts)))
 	rows := []string{header, styleHeaderRule.Render(strings.Repeat("─", w-4))}
 	start := max(0, m.accountCursor-m.contentHeight()+7)
 	for i := start; i < min(len(m.accounts), start+m.contentHeight()-6); i++ {
@@ -256,7 +256,7 @@ func (m *appModel) updateLoginForm(msg tea.KeyMsg, isModal bool) (tea.Model, tea
 			account := strings.TrimSpace(m.loginAccountIn.Value())
 			password := m.loginPasswordIn.Value()
 			if account == "" {
-				m.loginError = "请输入账号或手机号"
+				m.loginError = "请输入账号"
 				return m, nil
 			}
 			if len(account) > 256 {
@@ -274,35 +274,35 @@ func (m *appModel) updateLoginForm(msg tea.KeyMsg, isModal bool) (tea.Model, tea
 			m.loginError = ""
 			m.cancelQR()
 			m.loginBusy = true
-			m.loginStatusText = "正在验证账号密码"
+			m.loginStatusText = "登录中"
 			return m, m.passwordLoginCmd(account, password)
 		}
 
 		phone := strings.TrimSpace(m.loginPhoneIn.Value())
 		if !phonePattern.MatchString(phone) {
-			m.loginError = "手机号格式错误，请输入 11 位大陆手机号"
+			m.loginError = "手机号格式错误"
 			return m, nil
 		}
 		if m.loginFocus == 0 || m.smsSession == nil || m.smsSentPhone != phone {
 			if m.loginFocus == 0 {
 				if remaining := m.smsCooldownRemaining(phone); remaining > 0 {
-					m.loginError = fmt.Sprintf("请等待 %d 秒后再发送验证码", remaining)
+					m.loginError = fmt.Sprintf("%d 秒后可重发", remaining)
 					return m, nil
 				}
 			}
 			m.loginError = ""
 			m.loginBusy = true
-			m.loginStatusText = "正在发送短信验证码"
+			m.loginStatusText = "发送中"
 			return m, m.sendSMSCmd(phone)
 		}
 		code := strings.TrimSpace(m.loginSMSCodeIn.Value())
 		if !codePattern.MatchString(code) {
-			m.loginError = "验证码格式错误（需 4-8 位数字）"
+			m.loginError = "验证码格式错误"
 			return m, nil
 		}
 		m.loginError = ""
 		m.loginBusy = true
-		m.loginStatusText = "正在校验短信验证码"
+		m.loginStatusText = "登录中"
 		return m, m.smsLoginCmd(m.smsSession, phone, code)
 	}
 
@@ -389,11 +389,11 @@ func (m *appModel) renderLoginCard() string {
 		lines = append(lines, styleDanger.Render(truncateDisplay(m.loginError, w)))
 	case m.loginMode == loginSMS:
 		if remaining := m.smsCooldownRemaining(m.loginPhoneIn.Value()); remaining > 0 {
-			lines = append(lines, styleMuted.Render(fmt.Sprintf("验证码已发送，请等待 %d 秒后再发送", remaining)))
+			lines = append(lines, styleMuted.Render(fmt.Sprintf("已发送（%d 秒后重发）", remaining)))
 		} else if m.smsSentPhone != "" && m.smsSentPhone == m.loginPhoneIn.Value() {
-			lines = append(lines, styleSuccess.Render("验证码已发送"))
+			lines = append(lines, styleSuccess.Render("已发送"))
 		} else {
-			lines = append(lines, styleMuted.Render("回车发送验证码"))
+			lines = append(lines, styleMuted.Render("Enter 发送验证码"))
 		}
 	}
 	form := lipgloss.NewStyle().Width(w).Render(strings.Join(lines, "\n"))
@@ -403,7 +403,7 @@ func (m *appModel) renderLoginCard() string {
 	}
 	var qr string
 	if m.qrLoading {
-		qr = renderLoading(m.spinner, "正在获取二维码", qrW)
+		qr = renderLoading(m.spinner, "获取二维码", qrW)
 	} else if m.qrASCII != "" {
 		qr = lipgloss.NewStyle().Background(lipgloss.Color("#FFFFFF")).Foreground(lipgloss.Color("#000000")).Render(m.qrASCII)
 	} else if m.qrError != "" {
@@ -475,7 +475,7 @@ func (m *appModel) startQRLoginCmd() tea.Cmd {
 	gen := m.qrGen
 	m.qrLoading = true
 	m.qrError = ""
-	m.qrStatus = "学习通扫码登录"
+	m.qrStatus = "扫码登录"
 
 	return func() tea.Msg {
 		qr, err := xxt.NewQRLogin(qrCtx)
@@ -501,7 +501,7 @@ func (m *appModel) pollQRCmd(gen int, qr *xxt.QRLogin) tea.Cmd {
 			return nil
 		}
 		if qr == nil {
-			return qrPollMsg{gen: gen, err: errors.New("扫码会话已关闭")}
+			return qrPollMsg{gen: gen, err: errors.New("扫码已取消")}
 		}
 		ctx, cancel := context.WithTimeout(parent, 10*time.Second)
 		defer cancel()
@@ -546,7 +546,7 @@ func (m *appModel) loginMessage(message tea.Msg) tea.Cmd {
 			m.qrStatus = ""
 			return nil
 		}
-		m.qrSession, m.qrASCII, m.qrStatus = msg.session, msg.ascii, "学习通扫码登录"
+		m.qrSession, m.qrASCII, m.qrStatus = msg.session, msg.ascii, "扫码登录"
 		return m.pollQRCmd(msg.gen, msg.session)
 	case qrPollMsg:
 		if msg.gen != m.qrGen {
@@ -560,14 +560,14 @@ func (m *appModel) loginMessage(message tea.Msg) tea.Cmd {
 		switch msg.status {
 		case "confirmed":
 			m.loginBusy = true
-			m.loginStatusText = "正在登录"
+			m.loginStatusText = "登录中"
 			qr := m.qrSession
 			return m.loginCmd("", nil, func(context.Context) (*xxtapi.Session, error) { return qr.Cache(), nil })
 		case "scanned":
 			m.qrStatus = "请在手机确认"
 		case "pending":
 		default:
-			m.qrError = "二维码已失效，按 F5 刷新"
+			m.qrError = "二维码失效，F5 刷新"
 			return nil
 		}
 		return m.pollQRCmd(msg.gen, m.qrSession)
@@ -582,7 +582,7 @@ func (m *appModel) loginMessage(message tea.Msg) tea.Cmd {
 		}
 		m.smsSession, m.smsSentPhone = msg.session, msg.phone
 		m.smsCooldownUntil = time.Now().Add(smsResendInterval)
-		m.loginStatusText = "验证码已发送"
+		m.loginStatusText = "已发送"
 		m.loginSMSCodeIn.Reset()
 		return tea.Batch(m.focusLoginInput(1), m.smsCooldownCmd(msg.gen, msg.phone))
 	case smsCooldownMsg:
@@ -646,7 +646,7 @@ func (m *appModel) renderDeleteModal() string {
 		inputView = renderInputView(m.deleteInput, "▎ ", true, max(8, inner))
 	}
 	lines := []string{
-		styleBadgeDanger.Render("删除本地账号"),
+		styleBadgeDanger.Render("删除账号"),
 		styleTextStrong.Render(truncateDisplay(accountName(m.deleteTarget), inner)),
 		"",
 		inputView,

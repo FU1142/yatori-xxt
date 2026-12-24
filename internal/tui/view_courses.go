@@ -100,7 +100,7 @@ func (m *appModel) resetCourses() {
 		focus:       focusCourses,
 		selected:    map[string]bool{},
 		courseStats: map[string]assessmentStat{},
-		filter:      newInput("课程或教师", 80, m.searchWidth(), false),
+		filter:      newInput("课程/教师", 80, m.searchWidth(), false),
 	}
 }
 
@@ -195,7 +195,7 @@ func (m *appModel) showDetail(d *course.Detail, err error) {
 		return
 	}
 	if d == nil || len(m.visible) == 0 || d.Course.Key != m.visible[m.cursor].Key {
-		m.detailError = "课程详情与选择不符"
+		m.detailError = "课程信息不匹配"
 		return
 	}
 	m.detail = d
@@ -403,7 +403,7 @@ func (m *appModel) updateCourses(msg tea.KeyMsg) tea.Cmd {
 				if m.mode == 0 && len(m.visible) > 0 {
 					id := m.visible[m.cursor].Key
 					if id == "" {
-						m.notice = "课程标识为空"
+						m.notice = "无效课程"
 						return nil
 					}
 					if m.selected[id] {
@@ -435,12 +435,12 @@ func assessmentDeadline(endAt int64, failed, hide bool) string {
 		return ""
 	}
 	if endAt > 0 {
-		return "截止时间：" + time.UnixMilli(endAt).Format("2006年01月02日")
+		return "截止 " + time.UnixMilli(endAt).Format("2006-01-02")
 	}
 	if failed {
-		return "截止时间：加载失败"
+		return "截止 获取失败"
 	}
-	return "截止时间：未知"
+	return "截止 未知"
 }
 
 func contentRows(d *course.Detail) []contentRow {
@@ -479,7 +479,7 @@ func (m *appModel) updateContent(key string) tea.Cmd {
 		r := rows[m.row]
 		switch {
 		case r.id == "":
-			m.notice = "此项不可执行"
+			m.notice = "不可执行"
 		case m.items[r.id]:
 			delete(m.items, r.id)
 		default:
@@ -500,14 +500,14 @@ func (m *appModel) openStart() tea.Cmd {
 	m.startTargeted = false
 	m.startDirectSubmit = false
 	if len(m.visible) == 0 {
-		m.notice = "请先选择课程"
+		m.notice = "未选择课程"
 		return nil
 	}
 	current := m.visible[m.cursor]
 	if m.focus == focusDetail && m.mode != 0 {
 		rows := m.visibleRows()
 		if len(rows) == 0 {
-			m.notice = fmt.Sprintf("暂无可执行%s", labels[kinds[m.mode]])
+			m.notice = fmt.Sprintf("无可执行%s", labels[kinds[m.mode]])
 			return nil
 		}
 		if len(m.items) > 0 {
@@ -521,18 +521,18 @@ func (m *appModel) openStart() tea.Cmd {
 		} else {
 			r := rows[min(m.row, len(rows)-1)]
 			if r.id == "" {
-				m.notice = "此项不可执行"
+				m.notice = "不可执行"
 				return nil
 			}
 			m.startItems = []string{r.id}
 			m.startItemNames = []string{r.title}
 		}
 		if len(m.startItems) == 0 {
-			m.notice = "请先选择可执行项目"
+			m.notice = "未选择可执行项"
 			return nil
 		}
 		if current.Key == "" {
-			m.notice = "没有有效课程"
+			m.notice = "无有效课程"
 			return nil
 		}
 		m.startTargeted = true
@@ -552,7 +552,7 @@ func (m *appModel) openStart() tea.Cmd {
 		}
 	}
 	if len(m.startIDs) == 0 {
-		m.notice = "没有有效课程"
+		m.notice = "无有效课程"
 		return nil
 	}
 	if m.mode == 0 && len(m.startIDs) == 1 {
@@ -573,7 +573,7 @@ func (m *appModel) launchStartBatch() tea.Cmd {
 	}
 	if m.startTargeted {
 		if m.detail == nil || len(m.startItems) == 0 || len(m.startIDs) != 1 || m.startIDs[0] != m.detail.Course.Key {
-			m.notice = "所选项目已失效"
+			m.notice = "所选项已失效"
 			return nil
 		}
 		target := config.TaskTarget{ClassID: m.startIDs[0], ItemIDs: m.startItems}
@@ -613,7 +613,7 @@ func (m *appModel) startView() (string, []string) {
 	kindLabel := labels[kinds[m.mode]]
 	var title, summary string
 	if m.mode == 0 {
-		title = fmt.Sprintf("章节任务点  %d 门", len(m.startIDs))
+		title = fmt.Sprintf("任务点  %d 门", len(m.startIDs))
 		summary = strings.Join(m.startNames, "、")
 	} else {
 		title = fmt.Sprintf("%s  %d 项", kindLabel, len(m.startItems))
@@ -649,7 +649,7 @@ func (m *appModel) startView() (string, []string) {
 			}, nil, inner),
 		)
 		hints = []string{
-			keyHint("↑↓", "提交方式"),
+			keyHint("↑↓", "方式"),
 			keyHint("Enter", "开始"),
 			keyHint("Esc", "返回"),
 		}
@@ -667,10 +667,7 @@ func (m *appModel) modePanel(w, h int) string {
 		titleStyle.Render("模式"),
 		styleHeaderRule.Render(strings.Repeat("─", inner)),
 	}
-	names := []string{"章节任务点", "作业", "考试"}
-	if inner < 12 {
-		names = []string{"任务点", "作业", "考试"}
-	}
+	names := []string{"任务点", "作业", "考试"}
 	for i, name := range names {
 		active := i == m.mode
 		selected := m.focus == focusMode && active
@@ -744,7 +741,7 @@ func (m *appModel) courseView() (string, []string) {
 	default:
 		hints = []string{
 			keyHint("↑↓", "移动"),
-			keyHint("←→", "切换栏"),
+			keyHint("←→", "切换"),
 			keyHint("Enter", m.enterActionLabel()),
 			keyHint("a", "账号"),
 			keyHint("s", "设置"),
@@ -788,11 +785,15 @@ func (m *appModel) listPanel(w, h int) string {
 	}
 	switch {
 	case m.loading:
-		lines = append(lines, renderLoading(m.spinner, "正在获取课程", w-4))
+		lines = append(lines, renderLoading(m.spinner, "加载中", w-4))
 	case m.catalogError != "":
 		lines = append(lines, styleDanger.Render(truncateDisplay(m.catalogError, w-4)))
 	case len(m.visible) == 0:
-		lines = append(lines, styleMuted.Render("没有匹配课程"))
+		empty := "暂无课程"
+		if strings.TrimSpace(m.filter.Value()) != "" {
+			empty = "无匹配课程"
+		}
+		lines = append(lines, styleMuted.Render(empty))
 	}
 	count := max(0, h-4)
 	start := windowStart(m.cursor, len(m.visible), count)
@@ -899,14 +900,14 @@ func (m *appModel) chapterDetailPanel(w, h int) string {
 	if c.JobCount > 0 && c.JobFinishCount >= c.JobCount {
 		progress = styleSuccess
 	}
-	lines = append(lines, spread(styleTextStrong.Render(truncateDisplay("章节任务点", width-len(stat)-1)), progress.Render(stat), width))
+	lines = append(lines, spread(styleTextStrong.Render(truncateDisplay("任务点", width-len(stat)-1)), progress.Render(stat), width))
 	lines = append(lines, renderProgressBar(c.JobFinishCount, c.JobCount, min(36, width)))
 	if h >= 12 {
 		deadline := strings.TrimSpace(c.EndDate)
 		if deadline == "" {
-			deadline = "未提供"
+			deadline = "未知"
 		}
-		lines = append(lines, styleMuted.Render(truncateDisplay("课程截止 "+deadline, width)))
+		lines = append(lines, styleMuted.Render(truncateDisplay("截止 "+deadline, width)))
 	}
 	lines = append(lines, "")
 	switch {
@@ -915,7 +916,7 @@ func (m *appModel) chapterDetailPanel(w, h int) string {
 	case c.State == 1:
 		lines = append(lines, styleMuted.Render("课程已结束"))
 	case m.detail == nil:
-		lines = append(lines, renderLoading(m.spinner, "正在获取章节", width))
+		lines = append(lines, renderLoading(m.spinner, "加载中", width))
 	default:
 		d := m.detail
 		if slices.Contains(d.PartialReasons, "chapters_error") {
@@ -1079,7 +1080,7 @@ func (m *appModel) assessmentDetailPanel(w, h int) string {
 	case c.State == 1:
 		lines = append(lines, styleMuted.Render("课程已结束"))
 	case m.detail == nil:
-		lines = append(lines, renderLoading(m.spinner, "正在获取"+kindLabel, width))
+		lines = append(lines, renderLoading(m.spinner, "加载中", width))
 	default:
 		d := m.detail
 		reasonKey := "works_error"

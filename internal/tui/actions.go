@@ -28,14 +28,14 @@ func (l *client) accounts() ([]model.AccountPO, error) {
 
 func (l *client) loginProfile(ctx context.Context, cache *xxtapi.Session) (*xxt.Profile, error) {
 	if cache == nil {
-		return nil, errors.New("学习通未返回登录会话")
+		return nil, errors.New("登录会话无效")
 	}
 	identity, err := l.identityFetcher(ctx, cache)
 	if err != nil {
 		return nil, localRemoteError(err)
 	}
 	if identity == nil || identity.CanonicalAccount() == "" {
-		return nil, errors.New("学习通账号资料不完整")
+		return nil, errors.New("账号信息不完整")
 	}
 	profile := &xxt.Profile{PlatformUserID: identity.PlatformUserID, DisplayName: identity.DisplayName, SchoolName: identity.SchoolName}
 	profile.LoginAccount = identity.CanonicalAccount()
@@ -90,8 +90,8 @@ func (l *client) deleteAccount(id string) error {
 }
 
 var (
-	errRemoteTimeout = errors.New("学习通响应超时，请稍后重试")
-	errRemoteBusy    = errors.New("学习通服务繁忙，请稍后重试")
+	errRemoteTimeout = errors.New("请求超时，请重试")
+	errRemoteBusy    = errors.New("服务繁忙，请重试")
 )
 
 func userFacingRemoteError(err error) string {
@@ -122,7 +122,7 @@ func userFacingRemoteError(err error) string {
 	case text == "课程不存在":
 		return "课程不存在"
 	case strings.Contains(text, "账号") && (strings.Contains(text, "密码") || strings.Contains(text, "登录")):
-		return "学习通账号或密码错误"
+		return "账号或密码错误"
 	case strings.Contains(lower, "timeout") ||
 		strings.Contains(lower, "deadline exceeded") ||
 		strings.Contains(text, "超时"):
@@ -135,9 +135,9 @@ func userFacingRemoteError(err error) string {
 		return errRemoteBusy.Error()
 	case strings.Contains(text, "章节为空") ||
 		strings.Contains(text, "课程章节数据异常"):
-		return "课程数据异常，暂时无法处理"
+		return "课程数据异常"
 	default:
-		return "学习通请求失败，请稍后重试"
+		return "请求失败，请重试"
 	}
 }
 

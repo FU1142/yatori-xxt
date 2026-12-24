@@ -546,14 +546,14 @@ func TestCourseAndAssessmentDeadlines(t *testing.T) {
 	m.detail.Exams = []aggregation.Exam{{Name: "期末考试", Status: "未开始"}}
 	m.rows = contentRows(m.detail)
 	view := m.detailPanel(80, 32)
-	for _, want := range []string{"暂无章节", "课程截止 2028-09-03 14:52"} {
+	for _, want := range []string{"暂无章节", "截止 2028-09-03 14:52"} {
 		if !strings.Contains(view, want) {
 			t.Fatalf("missing %q in %s", want, view)
 		}
 	}
 	m.mode = 1
 	view = m.detailPanel(80, 32)
-	if !strings.Contains(view, "待批阅作业") || strings.Contains(view, "2027年01月04日") {
+	if !strings.Contains(view, "待批阅作业") || strings.Contains(view, "2027-01-04") {
 		t.Fatal(view)
 	}
 	if m.rows[0].id != "" {
@@ -561,12 +561,12 @@ func TestCourseAndAssessmentDeadlines(t *testing.T) {
 	}
 	m.mode = 2
 	view = m.detailPanel(80, 32)
-	if !strings.Contains(view, "期末考试") || !strings.Contains(view, "截止时间：未知") {
+	if !strings.Contains(view, "期末考试") || !strings.Contains(view, "截止 未知") {
 		t.Fatal(view)
 	}
 	m.detail.Exams[0].DeadlineFailed = true
 	m.rows = contentRows(m.detail)
-	if view = m.detailPanel(80, 32); !strings.Contains(view, "截止时间：加载失败") {
+	if view = m.detailPanel(80, 32); !strings.Contains(view, "截止 获取失败") {
 		t.Fatal(view)
 	}
 	m.mode = 0
@@ -591,7 +591,7 @@ func TestMixedAssessmentScrollKeepsDeadlineVisible(t *testing.T) {
 	for i := 0; i < 30; i++ {
 		m.row = i
 		view := m.detailPanel(60, 18)
-		if lipgloss.Width(view) > 60 || lipgloss.Height(view) > 18 || !strings.Contains(view, "截止时间：未知") {
+		if lipgloss.Width(view) > 60 || lipgloss.Height(view) > 18 || !strings.Contains(view, "截止 未知") {
 			t.Fatal(view)
 		}
 	}
@@ -642,9 +642,14 @@ func TestConcurrentCourseLanes(t *testing.T) {
 	m.Update(a)
 	view := m.View()
 
-	for _, want := range []string{"正在处理 2 项", "数学", "第一讲", "已找到 13 项，已处理 4 项", "物理", "力学", "还有 7 项排队中", "正在读取章节"} {
+	for _, want := range []string{"数学", "第一讲", "4/13+", "物理", "力学", "正在读取章节"} {
 		if !strings.Contains(view, want) {
 			t.Fatal(view)
+		}
+	}
+	for _, unwanted := range []string{"正在处理", "最多同时处理", "排队中"} {
+		if strings.Contains(view, unwanted) {
+			t.Fatalf("unexpected redundant copy %q in:\n%s", unwanted, view)
 		}
 	}
 	if strings.Count(view, "▰") == 0 || strings.Count(view, "▱") == 0 {
@@ -679,7 +684,7 @@ func TestSameCourseWorkerLanes(t *testing.T) {
 	p.WorkerID, p.CurrentTitle = 2, "第二讲"
 	m.Update(p)
 	view := m.View()
-	for _, want := range []string{"第一讲", "第二讲", "正在处理 2 项", "还有 6 项排队中", "完成 2"} {
+	for _, want := range []string{"第一讲", "第二讲", "完成 2"} {
 		if !strings.Contains(view, want) {
 			t.Fatal(view)
 		}
@@ -711,12 +716,12 @@ func TestBatchWorkerAccounting(t *testing.T) {
 		m.Update(p)
 	}
 	view := m.View()
-	for _, want := range []string{"线程1 ", "线程12", "正在处理 12 项", "最多同时处理 12 项"} {
+	for _, want := range []string{"线程1 ", "线程12"} {
 		if !strings.Contains(view, want) {
 			t.Fatal(view)
 		}
 	}
-	if !strings.Contains(view, "总进度 4/96") || strings.Count(view, "4/96") != 1 || !strings.Contains(view, "还有 80 项排队中") || strings.Count(view, "已完成 1") != 4 || strings.Count(view, "已完成 0") != 8 {
+	if !strings.Contains(view, "4/96") || strings.Count(view, "4/96") != 1 || strings.Count(view, "✓1") != 4 || strings.Contains(view, "✓0") {
 		t.Fatal(view)
 	}
 	p.Message = "失败"
@@ -726,7 +731,7 @@ func TestBatchWorkerAccounting(t *testing.T) {
 	m.Update(p)
 	m.height = 24
 	view = m.View()
-	for _, want := range []string{"5/96", "还有 79 项排队中", "已完成 1 项，失败 1 项", "另有 3 项进行中"} {
+	for _, want := range []string{"5/96", "✓1 失败1", "另有 3 个线程"} {
 		if !strings.Contains(view, want) {
 			t.Fatal(view)
 		}

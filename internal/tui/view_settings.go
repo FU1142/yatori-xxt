@@ -20,7 +20,11 @@ func (m *appModel) openSettings() tea.Cmd {
 	m.modal = modalSettings
 	m.settingsForm = settingsForm{protocol: s.AIProtocol}
 	for i, value := range []string{strconv.Itoa(s.WorkerCount), s.QuestionBankURL, s.AIBaseURL, s.AIKey, s.AIModel} {
-		f := newInput("留空", 2048, 30, i == 3)
+		placeholder := "选填"
+		if i == 0 {
+			placeholder = ""
+		}
+		f := newInput(placeholder, 2048, 30, i == 3)
 		f.SetValue(value)
 		m.fields[i] = f
 	}
@@ -53,7 +57,7 @@ func (m *appModel) updateSettings(msg tea.KeyMsg) tea.Cmd {
 		val := func(i int) string { return strings.TrimSpace(m.fields[i].Value()) }
 		n, err := strconv.Atoi(val(0))
 		if err != nil {
-			m.notice = "并发数必须是整数"
+			m.notice = "并发数需为整数"
 			return nil
 		}
 		settings := m.client.settings
@@ -97,9 +101,9 @@ func (m *appModel) settingsView() (string, []string) {
 	inner := w - 4
 	var lines []string
 	if m.contentHeight() >= 11 {
-		lines = append(lines, stylePanelTitle.Render("全局设置"), styleHeaderRule.Render(strings.Repeat("─", inner)))
+		lines = append(lines, stylePanelTitle.Render("设置"), styleHeaderRule.Render(strings.Repeat("─", inner)))
 	}
-	for i, name := range []string{"任务并发", "题库 URL", "AI 地址", "AI 密钥", "AI 模型", "AI 协议"} {
+	for i, name := range []string{"并发数", "题库 URL", "AI 地址", "AI 密钥", "AI 模型", "AI 协议"} {
 		focused := i == m.field
 		var label string
 		if focused {
@@ -137,6 +141,6 @@ func (m *appModel) settingsView() (string, []string) {
 		keyHint("Enter", "保存"),
 		keyHint("Esc", "取消"),
 		keyHint("↑↓", "移动"),
-		keyHint("←→", "切换协议"),
+		keyHint("←→", "协议"),
 	}
 }

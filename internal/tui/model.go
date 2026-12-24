@@ -151,11 +151,11 @@ func newAppModel(ctx context.Context, c *client) *appModel {
 	sp.Style = styleSecondary
 	m := &appModel{client: c, ctx: ctx, width: 110, height: 32, spinner: sp}
 	m.loginForm = loginForm{
-		loginAccountIn:  newInput("请输入手机号", 256, 38, false),
-		loginPasswordIn: newInput("输入登录密码", 1024, 38, true),
-		loginPhoneIn:    newInput("请输入手机号", 11, 38, false),
-		loginSMSCodeIn:  newInput("请输入验证码", 8, 38, true),
-		deleteInput:     newInput("输入 DELETE 确认", 16, 32, false),
+		loginAccountIn:  newInput("手机号", 256, 38, false),
+		loginPasswordIn: newInput("密码", 1024, 38, true),
+		loginPhoneIn:    newInput("手机号", 11, 38, false),
+		loginSMSCodeIn:  newInput("验证码", 8, 38, true),
+		deleteInput:     newInput("输入 DELETE", 16, 32, false),
 	}
 	m.resetCourses()
 	m.resizeComponents()
@@ -321,7 +321,7 @@ func (m *appModel) View() string {
 		hints = []string{
 			keyHint("F1", "账密"),
 			keyHint("F2", "短信"),
-			keyHint("F5", "刷新码"),
+			keyHint("F5", "刷新"),
 			keyHint("Enter", "确认"),
 			keyHint("Ctrl+C", "退出"),
 		}
@@ -339,7 +339,7 @@ func (m *appModel) View() string {
 	case m.modal == modalDeleteAccount:
 		body = m.renderDeleteModal()
 		hints = []string{
-			keyHint("Enter", "确认删除"),
+			keyHint("Enter", "删除"),
 			keyHint("Esc", "取消"),
 		}
 	case m.modal == modalSettings:
