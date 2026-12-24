@@ -1,5 +1,7 @@
 # yatori-xxt
 
+<img src="assets/favicon.svg" />
+
 纯 Go 实现的学习通协议级刷课 TUI 客户端，无任何浏览器依赖
 
 内置反代学习通自家 AI 助手复用于题目作答

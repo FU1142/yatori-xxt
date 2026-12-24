@@ -3,7 +3,6 @@
 *.db-shm
 *.db-wal
 *.db.lock
-/assets/
 /config.toml
 /log/
 /release/
@@ -15,3 +14,4 @@
 /.idea/
 /.vscode/
 /yatori-xxt
+*.syso

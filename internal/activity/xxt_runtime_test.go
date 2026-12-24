@@ -468,15 +468,20 @@ func TestBatchCancellationPreventsNextCourse(t *testing.T) {
 }
 
 func TestSharedTaskWorkers(t *testing.T) {
-	for _, tc := range []struct{ courses, workers int }{{1, 32}, {3, 8}, {4, 1}} {
+	const unitsPerCourse = 96
+	for _, tc := range []struct{ courses, workers int }{{1, 32}, {1, 12}, {3, 8}, {4, 1}} {
 		t.Run(fmt.Sprintf("%d-courses-%d-workers", tc.courses, tc.workers), func(t *testing.T) {
 			gate := make(chan struct{})
-			entered := make(chan *xuexitongApi.Session, tc.courses*100)
+			entered := make(chan *xuexitongApi.Session, tc.courses*unitsPerCourse)
 			var active, peak atomic.Int32
+			visits := make([]atomic.Int32, tc.courses*unitsPerCourse)
+			var courseIndex atomic.Int32
 			act := batchForTest(t, tc.courses, func(c *aggregation.Course) (scanResult, error) {
+				offset := int(courseIndex.Add(1)-1) * unitsPerCourse
 				var scan scanResult
-				for i := range 100 {
+				for i := range unitsPerCourse {
 					scan.units = append(scan.units, taskUnit{Meta: taskMeta{ItemID: fmt.Sprint(i)}, Run: func(ctx context.Context, w *workerSession) error {
+						visits[offset+i].Add(1)
 						n := active.Add(1)
 						defer active.Add(-1)
 						for old := peak.Load(); old < n && !peak.CompareAndSwap(old, n); old = peak.Load() {
@@ -510,8 +515,13 @@ func TestSharedTaskWorkers(t *testing.T) {
 			}
 			close(gate)
 			r := <-result
+			for i := range visits {
+				if n := visits[i].Load(); n != 1 {
+					t.Fatalf("unit %d ran %d times", i, n)
+				}
+			}
 			t.Logf("peak=%d completed=%d", peak.Load(), r.CompletedUnits)
-			if int(peak.Load()) != tc.workers || r.CompletedUnits != tc.courses*100 || r.CompletedCourses != tc.courses || r.Err != nil {
+			if int(peak.Load()) != tc.workers || r.CompletedUnits != tc.courses*unitsPerCourse || r.CompletedCourses != tc.courses || r.Err != nil {
 				t.Fatal(r)
 			}
 		})

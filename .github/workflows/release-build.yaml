@@ -107,6 +107,11 @@ jobs:
       - name: Build client
         shell: bash
         run: |
+          if [[ "$GOOS" == "windows" ]]; then
+            icon="icon_windows_$GOARCH.syso"
+            trap 'rm -f -- "$icon"' EXIT
+            go run github.com/akavel/rsrc@v0.10.2 -arch "$GOARCH" -ico assets/icon.ico -o "$icon"
+          fi
           mkdir -p release
           go build -trimpath -o "release/$ASSET_NAME" .
       - uses: actions/upload-artifact@v7.0.2

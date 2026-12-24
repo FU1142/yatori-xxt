@@ -642,7 +642,7 @@ func TestConcurrentCourseLanes(t *testing.T) {
 	m.Update(a)
 	view := m.View()
 
-	for _, want := range []string{"并发 2/3", "数学", "第一讲", "2/5", "物理", "力学", "2/8", "正在读取章节"} {
+	for _, want := range []string{"正在处理 2 项", "数学", "第一讲", "已找到 13 项，已处理 4 项", "物理", "力学", "还有 7 项排队中", "正在读取章节"} {
 		if !strings.Contains(view, want) {
 			t.Fatal(view)
 		}
@@ -679,7 +679,7 @@ func TestSameCourseWorkerLanes(t *testing.T) {
 	p.WorkerID, p.CurrentTitle = 2, "第二讲"
 	m.Update(p)
 	view := m.View()
-	for _, want := range []string{"第一讲", "第二讲", "并发 2/3", "待开始 0", "完成 2"} {
+	for _, want := range []string{"第一讲", "第二讲", "正在处理 2 项", "还有 6 项排队中", "完成 2"} {
 		if !strings.Contains(view, want) {
 			t.Fatal(view)
 		}
@@ -689,5 +689,46 @@ func TestSameCourseWorkerLanes(t *testing.T) {
 	view = m.View()
 	if !strings.Contains(view, "3/10") || !strings.Contains(view, "第一讲") || strings.Contains(view, "第二讲") {
 		t.Fatal(view)
+	}
+}
+
+func TestBatchWorkerAccounting(t *testing.T) {
+	m := sampleModel(t)
+	m.width, m.height = 110, 32
+	m.client.settings.AppConfig.WorkerCount = 12
+	m.batch = &batchView{kindKey: config.TaskKindTaskPoints, total: 1, progress: map[string]activity.ProgressUpdate{}}
+	p := activity.ProgressUpdate{CourseKey: "a", CurrentCourse: "数学", TotalUnits: 96, CurrentTitle: "第一讲", Message: "进行中"}
+	for id := 1; id <= 12; id++ {
+		p.WorkerID = id
+		m.Update(p)
+	}
+	for id := 1; id <= 4; id++ {
+		p.WorkerID = id
+		p.Message = "已完成"
+		p.CompletedUnits++
+		m.Update(p)
+		p.Message = "进行中"
+		m.Update(p)
+	}
+	view := m.View()
+	for _, want := range []string{"线程1 ", "线程12", "正在处理 12 项", "最多同时处理 12 项"} {
+		if !strings.Contains(view, want) {
+			t.Fatal(view)
+		}
+	}
+	if !strings.Contains(view, "总进度 4/96") || strings.Count(view, "4/96") != 1 || !strings.Contains(view, "还有 80 项排队中") || strings.Count(view, "已完成 1") != 4 || strings.Count(view, "已完成 0") != 8 {
+		t.Fatal(view)
+	}
+	p.Message = "失败"
+	p.FailedUnits++
+	m.Update(p)
+	p.Message = "进行中"
+	m.Update(p)
+	m.height = 24
+	view = m.View()
+	for _, want := range []string{"5/96", "还有 79 项排队中", "已完成 1 项，失败 1 项", "另有 3 项进行中"} {
+		if !strings.Contains(view, want) {
+			t.Fatal(view)
+		}
 	}
 }

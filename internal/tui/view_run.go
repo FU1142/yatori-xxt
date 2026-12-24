@@ -12,6 +12,11 @@ import (
 	"github.com/yatori-dev/yatori-xxt/internal/config"
 )
 
+type workerLane struct {
+	activity.ProgressUpdate
+	completed, failed int
+}
+
 type batchView struct {
 	kindKey  string
 	kind     string
@@ -21,7 +26,7 @@ type batchView struct {
 	logs     []string
 	offset   int
 	progress map[string]activity.ProgressUpdate
-	lanes    [config.MaxWorkerCount]activity.ProgressUpdate
+	lanes    [config.MaxWorkerCount]workerLane
 	result   *activity.RunSummary
 }
 
@@ -96,10 +101,19 @@ func (m *appModel) updateBatch(msg tea.Msg) tea.Cmd {
 	case activity.ProgressUpdate:
 		b.progress[v.CourseKey] = v
 		if v.WorkerID > 0 {
-			if v.Message == "进行中" && !v.CourseFinished {
-				b.lanes[v.WorkerID-1] = v
+			lane := &b.lanes[v.WorkerID-1]
+			if !v.CourseFinished && v.Message == "进行中" {
+				lane.ProgressUpdate = v
 			} else {
-				b.lanes[v.WorkerID-1] = activity.ProgressUpdate{}
+				if !v.CourseFinished && lane.CourseKey == v.CourseKey && lane.TotalUnits > 0 {
+					switch v.Message {
+					case "已完成":
+						lane.completed++
+					case "失败":
+						lane.failed++
+					}
+				}
+				lane.ProgressUpdate = activity.ProgressUpdate{}
 			}
 		}
 		return b.next
@@ -130,7 +144,7 @@ func (m *appModel) batchView() (string, []string) {
 		keyHint("q", "退出"),
 	}
 	completed, failed, finished := 0, 0, 0
-	active := 0
+	active, running, total, ready := 0, 0, 0, 0
 	if result := b.result; result != nil {
 		completed, failed = result.CompletedUnits, result.FailedUnits
 		finished = result.CompletedCourses + result.FailedCourses
@@ -148,6 +162,10 @@ func (m *appModel) batchView() (string, []string) {
 		}
 	} else {
 		for _, p := range b.progress {
+			total += p.TotalUnits
+			if p.TotalUnits > 0 || p.CourseFinished {
+				ready++
+			}
 			completed += p.CompletedUnits
 			failed += p.FailedUnits
 			if p.CourseFinished {
@@ -157,6 +175,9 @@ func (m *appModel) batchView() (string, []string) {
 		for _, lane := range b.lanes {
 			if lane.CourseKey != "" {
 				active++
+				if lane.TotalUnits > 0 {
+					running++
+				}
 			}
 		}
 	}
@@ -182,33 +203,53 @@ func (m *appModel) batchView() (string, []string) {
 		}
 	} else {
 		limit := m.client.settings.AppConfig.ExecutionWorkers(b.kindKey)
-		rows := max(1, (h-6)/2)
-		if rows > 1 || active == 0 {
-			label := styleAccent.Render(fmt.Sprintf("并发 %d/%d", active, limit))
-			detail := fmt.Sprintf("待开始 %d", b.total-len(b.progress))
-			if active == 0 {
-				detail = "正在获取课程"
-				if len(b.progress) > 0 {
-					detail = "正在汇总"
-				}
-			} else if active > rows-1 {
-				detail = fmt.Sprintf("另有 %d 项进行中", active-rows+1)
-			}
-			lines = append(lines, spread(label, styleMuted.Render(detail), inner))
-			rows--
+		done := completed + failed
+		rows := max(1, h-11)
+		if total == 0 && h >= 12 {
+			rows++
 		}
-		if rows > 0 {
-			lines = append(lines, renderProgressBar(finished, b.total, inner))
-			rows--
+		label := fmt.Sprintf("正在处理 %d 项", active)
+		detail := fmt.Sprintf("还有 %d 项排队中", total-done-running)
+		if total == 0 {
+			detail = "正在获取课程"
+			if len(b.progress) > 0 {
+				detail = "正在准备"
+			}
+			if ready == b.total {
+				detail = "正在汇总"
+			}
+		}
+		if active > rows {
+			detail += fmt.Sprintf("  另有 %d 项进行中", active-rows)
+		}
+		if h >= 10 {
+			capacity := fmt.Sprintf("  最多同时处理 %d 项", limit)
+			if lipgloss.Width(label+capacity+detail)+1 <= inner {
+				label += capacity
+			} else if lipgloss.Width(label+detail)+1 > inner && total > 0 {
+				label = fmt.Sprintf("进行中 %d 项", active)
+				detail = fmt.Sprintf("排队中 %d 项", total-done-running)
+			}
+			lines = append(lines, spread(styleAccent.Render(label), styleMuted.Render(truncateDisplay(detail, inner-lipgloss.Width(label)-1)), inner))
+		}
+		if h >= 11 && total > 0 {
+			stat := fmt.Sprintf("总进度 %d/%d  %s", done, total, formatPercent(done, total))
+			if ready < b.total {
+				stat = fmt.Sprintf("已找到 %d 项，已处理 %d 项", total, done)
+			}
+			if width := inner - lipgloss.Width(stat) - 1; width > 0 {
+				stat += " " + renderProgressBar(done, total, width)
+			} else {
+				stat = truncateDisplay(stat, inner)
+			}
+			lines = append(lines, stat)
 		}
 		for i, lane := range b.lanes {
 			if rows == 0 {
 				break
 			}
 			if lane.CourseKey != "" {
-				p := b.progress[lane.CourseKey]
-				p.CurrentTitle, p.CurrentChapter = lane.CurrentTitle, lane.CurrentChapter
-				lines = append(lines, courseLane(i+1, p, inner))
+				lines = append(lines, courseLane(i+1, lane, inner))
 				rows--
 			}
 		}
@@ -229,28 +270,28 @@ func (m *appModel) batchView() (string, []string) {
 	return panel(lines, true, w, top) + "\n" + stylePanel.Width(w-2).Height(h-top-2).Render(logView), hints
 }
 
-func courseLane(slot int, p activity.ProgressUpdate, width int) string {
-	done := p.CompletedUnits + p.FailedUnits
-	stat := "准备中"
+func courseLane(slot int, p workerLane, width int) string {
+	lead := styleAccent.Render(fmt.Sprintf("线程%-2d  ", slot))
+	tail := styleSecondary.Render("准备中")
 	if p.TotalUnits > 0 {
-		stat = fmt.Sprintf("%d/%d", done, p.TotalUnits)
+		summary := fmt.Sprintf("已完成 %d 项", p.completed)
+		tail = styleSecondary.Render(summary)
+		if p.failed > 0 {
+			tail = styleDanger.Render(summary + fmt.Sprintf("，失败 %d 项", p.failed))
+		}
+	} else if p.CurrentTitle != "" {
+		tail = styleMuted.Render("正在查找任务")
 	}
-	lead := styleAccent.Render(fmt.Sprintf("%02d ", slot))
-	tail := styleSecondary.Render(stat)
-	if p.FailedUnits > 0 {
-		tail = styleDanger.Render(stat + fmt.Sprintf(" 失败 %d", p.FailedUnits))
+	nameWidth := width - lipgloss.Width(lead) - lipgloss.Width(tail) - 1
+	if nameWidth < 12 {
+		tail = ""
+		nameWidth = width - lipgloss.Width(lead) - 1
 	}
-	if width >= 48 {
-		tail = padRight(tail, 14)
-	}
-	room := width - lipgloss.Width(lead) - lipgloss.Width(tail) - 2
-	barWidth := min(32, room/3)
-	nameWidth := room - barWidth
 	title := strings.TrimSpace(p.CurrentTitle + "  " + p.CurrentChapter)
 	name := truncateDisplay(p.CurrentCourse, nameWidth)
 	if title != "" && nameWidth >= 12 {
 		name = truncateDisplay(p.CurrentCourse, nameWidth/2)
 		name += "  " + styleMuted.Render(truncateDisplay(title, nameWidth-lipgloss.Width(name)-2))
 	}
-	return lead + padRight(name, nameWidth) + " " + renderProgressBar(done, p.TotalUnits, barWidth) + " " + tail
+	return lead + padRight(name, nameWidth) + " " + tail
 }
