@@ -1,0 +1,32 @@
+name: Nix
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-latest, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: DeterminateSystems/nix-installer-action@v23
+      - run: nix fmt -- --check flake.nix
+      - run: nix flake check --no-update-lock-file
+      - name: Test CLI in a fresh data directory
+        run: |
+          nix build --no-update-lock-file
+          export XDG_DATA_HOME="$(mktemp -d)"
+          ./result/bin/yatori-xxt help
+          ./result/bin/yatori-xxt account list
+          test -d "$XDG_DATA_HOME/yatori-xxt"
+          find "$XDG_DATA_HOME/yatori-xxt" -type f -print -quit | grep -q .

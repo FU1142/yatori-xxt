@@ -1,0 +1,26 @@
+name: Update Nix dependencies
+on:
+  schedule:
+    - cron: '37 4 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: DeterminateSystems/nix-installer-action@v23
+      - run: nix flake update nixpkgs
+      - run: nix flake check
+      - uses: peter-evans/create-pull-request@v7
+        with:
+          branch: automation/update-nix
+          add-paths: flake.lock
+          title: 'build: 更新 Nix 构建依赖'
+          commit-message: 'build: 更新 Nix 构建依赖'

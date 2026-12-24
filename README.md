@@ -5,6 +5,7 @@
 内置反代学习通自家 AI 助手复用于题目作答
 
 ![Go 1.27.5](https://img.shields.io/badge/Go-1.27.5-blue.svg?logo=go&logoColor=white)
+![Nix](https://img.shields.io/badge/Nix-Flakes-964df0?logo=nixos&logoColor=white)
 ![SQLite](https://img.shields.io/badge/SQLite-3-yellow.svg?logo=sqlite&logoColor=white)
 ![License](https://img.shields.io/badge/License-GPL--3.0-green.svg?logo=github&logoColor=white)
 
